@@ -75,8 +75,29 @@ SEQUENCERS = {
     "nanopore": (6, 24, 4e8),
 }
 
+# Run QC metrics: (lowest value, highest value, threshold, which side of it passes)
+RUN_QC_METRICS = {
+    "illumina": {
+        "ErrorRate": (0.2, 1.2, 2.0, "below"),
+        "PercentPf": (75, 95, 70, "above"),
+        "PercentGtQ30": (82, 96, 75, "above"),
+        "PercentAligned": (0.8, 6, 0.5, "above"),
+        "YieldTotal": (6, 60, 1, "above"),
+        "SumSampleFastqFileSizesMb": (2_000, 30_000, 500, "above"),
+    },
+    "nanopore": {
+        "PercentReadsPassed": (75, 95, 70, "above"),
+        "ReadN50": (4_500, 12_000, 4_000, "above"),
+        "NumReadsPassed": (400_000, 3_000_000, 100_000, "above"),
+    },
+}
+
 # What happens to a library, and how often
 OUTCOMES = {"good": 80, "low_depth": 6, "contaminated": 5, "wrong_species": 4, "metagenomic": 5}
+
+
+# Runs that fail run QC, counting back from the latest: the metric that they fail
+FAILED_RUNS = {1: "PercentGtQ30", 4: "ReadN50"}
 
 
 def alnum(rng, n, alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789"):
@@ -255,6 +276,26 @@ def make_library(library_id, sequencer_type, outcome, rng):
     return record
 
 
+def make_run_qc_check(sequencer_type, failed_metric, rng):
+    """A run-level QC check, as the collector writes it."""
+    platform = "nanopore" if sequencer_type == "nanopore" else "illumina"
+    checked_metrics = []
+    for metric, (low, high, threshold, side) in RUN_QC_METRICS[platform].items():
+        failed = metric == failed_metric
+        value = threshold * (0.7 if side == "above" else 1.6) if failed else rng.uniform(low, high)
+        checked_metrics.append({
+            "metric": metric,
+            "threshold": threshold,
+            "pass_above_or_below": side,
+            "value": round(value, 2) if high < 1000 else int(value),
+            "pass_fail": "FAIL" if failed else "PASS",
+        })
+    return {
+        "checked_metrics": checked_metrics,
+        "overall_qc_pass_fail": "FAIL" if failed_metric else "PASS",
+    }
+
+
 def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n")
 
@@ -289,8 +330,8 @@ def generate(output_dir, num_runs, seed, end):
         library_qc.append(make_library(f"NTC-{date:%y%m%d}", sequencer_type, "negative_control", rng))
         write_json(data_dir / "library-qc" / f"{run_id}_library_qc.json", library_qc)
 
-        # The oldest run has no MultiQC report or pipeline version, which the
-        # collector allows.
+        # The oldest run has no MultiQC report, pipeline version or run QC check,
+        # which the collector allows.
         complete = i > 0
         if complete:
             (data_dir / "multiqc" / f"{run_id}_multiqc.html").write_text(
@@ -301,6 +342,7 @@ def generate(output_dir, num_runs, seed, end):
             "num_libraries": len(library_qc),
             "has_multiqc_report": complete,
             "pipeline_version": "0.1.0" if complete else None,
+            "run_qc_check": make_run_qc_check(sequencer_type, FAILED_RUNS.get(num_runs - 1 - i), rng) if complete else None,
             "timestamp_collected": f"{date + datetime.timedelta(days=2)}T09:30:00-08:00",
         })
 

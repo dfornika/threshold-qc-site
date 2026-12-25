@@ -10,6 +10,16 @@
     (is (= "data/multiqc/R1_multiqc.html" (:multiqc_link with-report)))
     (is (nil? (:multiqc_link without)))))
 
+(deftest index-qc-metrics-test
+  (let [check {:metric "ErrorRate" :value 0.5}]
+    (is (= {"ErrorRate" check}
+           (:qc_metrics (core/index-qc-metrics {:run_qc_check {:checked_metrics [check]}}))))
+    (is (= {} (:qc_metrics (core/index-qc-metrics {:run_qc_check nil}))))))
+
+(deftest threshold-text-test
+  (is (= "Must be below 2%" (c/threshold-text {:threshold 2 :pass_above_or_below "below"} "%")))
+  (is (nil? (c/threshold-text {} "%"))))
+
 (deftest library-row-data-test
   (let [db-state {:selected-run-id "R1" :library-qc {"R1" [{:library_id "L1"}]}}]
     (is (= [{:library_id "L1"}] (core/library-row-data db-state)))

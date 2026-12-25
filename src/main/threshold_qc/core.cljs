@@ -47,8 +47,19 @@
   (cond-> run
     has_multiqc_report (assoc :multiqc_link (str "data/multiqc/" run_id "_multiqc.html"))))
 
+(defn index-qc-metrics
+  "Add :qc_metrics to `run`: its :checked_metrics as a map keyed by metric
+  name, e.g. {\"ErrorRate\" {:metric \"ErrorRate\" :value 0.5 ...}}, so that
+  the runs table can have a column for each metric."
+  [run]
+  (assoc run :qc_metrics (into {}
+                               (map (juxt :metric identity))
+                               (get-in run [:run_qc_check :checked_metrics]))))
+
 (defn runs-row-data [db-state]
-  (map add-multiqc-link (:runs db-state)))
+  (->> (:runs db-state)
+       (map add-multiqc-link)
+       (map index-qc-metrics)))
 
 (defn library-row-data
   "Library QC for the selected run. Empty rather than nil if there's none:
@@ -130,14 +141,15 @@
       [c/panel-group {:orientation "horizontal" :style {:height "100%"}}
 
        [c/panel {:id "runs"
-                 ;; Fits the run ID, sequencer and MultiQC columns; widen it
-                 ;; to see the rest. Keeps its width when the window is
+                 ;; Fits the run ID, run QC, sequencer and MultiQC columns;
+                 ;; widen it to see the rest. Keeps its width when the window is
                  ;; resized.
-                 :defaultSize "610px"
+                 :defaultSize "710px"
                  :minSize "250px"
                  :groupResizeBehavior "preserve-pixel-size"}
         [c/error-boundary
          [c/sequencing-runs-table {:row-data (runs-row-data db-state)
+                                   :metric-groups (columns/run-qc-metric-groups (:runs db-state))
                                    :loading? (requests/loading? db-state {:kind :sequencing-runs})
                                    :no-rows-message (runs-no-rows-message db-state)
                                    :on-first-data-rendered restore-run-selection

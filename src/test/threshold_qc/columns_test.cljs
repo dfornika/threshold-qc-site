@@ -21,3 +21,11 @@
   (testing "every view starts with the library ID"
     (doseq [columns (cons columns/overview (map :columns columns/detail-views))]
       (is (= "library_id" (:field (first columns)))))))
+
+(deftest run-qc-metric-groups-test
+  (testing "metrics that aren't known to the site are still shown"
+    (let [runs [{:run_qc_check {:checked_metrics [{:metric "NewMetric"} {:metric "ErrorRate"}]}}
+                {:run_qc_check nil}]
+          metrics (map :metric (mapcat :metrics (columns/run-qc-metric-groups runs)))]
+      (is (= "NewMetric" (last metrics)))
+      (is (apply distinct? metrics)))))
