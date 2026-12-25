@@ -1,0 +1,18 @@
+{:deps {:aliases [:dev]}
+ :http {:port 9630}
+ ;; 9510 serves real data copied into resources/public/data.
+ ;; 9511 serves the demo dataset (`npm run demo-data` generates it in
+ ;; target/demo); any file in resources/public still takes precedence.
+ :dev-http {9510 "resources/public"
+            9511 ["resources/public" "target/demo"]}
+ :builds {:test {:target :node-test
+                 :output-to "target/test/test.js"
+                 :ns-regexp "-test$"
+                 :autorun true}
+          :app {:target :browser
+                :output-dir "resources/public/js"
+                :asset-path "/js"
+                :modules {:main
+                          {:init-fn threshold-qc.core/init!}}
+                :build-hooks [(shadow.cljs.build-report/hook {:output-to "build-reports/threshold-qc-shadow-build-report.html"})]
+                :release {:compiler-options {:optimizations :advanced}}}}}

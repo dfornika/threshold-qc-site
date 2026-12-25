@@ -1,0 +1,37 @@
+{
+  "name": "threshold-qc",
+  "version": "0.1.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "postinstall": "cp node_modules/ag-grid-community/styles/ag-grid.css resources/public/css/ag-grid.css && cp node_modules/ag-grid-community/styles/ag-theme-balham.css resources/public/css/ag-theme-balham.css",
+    "dev": "clojure -M:dev -m shadow.cljs.devtools.cli watch app",
+    "release": "clojure -M:dev -m shadow.cljs.devtools.cli release app",
+    "clean": "rm -rf resources/public/js target/test",
+    "test": "clojure -M:dev:test -m shadow.cljs.devtools.cli compile test && node target/test/test.js",
+    "test:watch": "clojure -M:dev:test -m shadow.cljs.devtools.cli watch test",
+    "demo-data": "python3 scripts/generate-demo-data.py --output-dir target/demo",
+    "docs": "clojure -X:codox"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BCCDC-PHL/threshold-qc-site.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/BCCDC-PHL/threshold-qc-site/issues"
+  },
+  "homepage": "https://github.com/BCCDC-PHL/threshold-qc-site#readme",
+  "devDependencies": {
+    "shadow-cljs": "^3.5.15"
+  },
+  "dependencies": {
+    "ag-grid-community": "^36.3.0",
+    "ag-grid-react": "^36.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.27.2"
+  }
+}

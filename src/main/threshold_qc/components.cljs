@@ -1,0 +1,378 @@
+(ns threshold-qc.components
+  "Presentational UI components. Components here take the data and event
+  handlers they need as arguments; app state and data loading live in
+  `threshold-qc.core` and `threshold-qc.loaders`."
+  (:require [clojure.string :as str]
+            [goog.object :as gobj]
+            [reagent.core :as r]
+            [ag-grid-react :refer [AgGridReact]]
+            [react-resizable-panels :refer [Group Panel Separator]]
+            [threshold-qc.run-id :as run-id]))
+
+(def ag-grid-react (r/adapt-react-class AgGridReact))
+
+;; Resizable layout
+;;
+;; Thin wrappers around react-resizable-panels. A `panel-group` lays out its
+;; `panel` children in a row (:orientation "horizontal") or column
+;; ("vertical"); put a `resize-handle` between panels to let users drag
+;; the boundary. Panel sizes given as strings are percentages, unless they
+;; end in "px".
+
+(def panel-group (r/adapt-react-class Group))
+
+(def ^:private panel* (r/adapt-react-class Panel))
+
+(defn panel
+  "A resizable panel. Its content is given the panel's full height so
+  tables inside can size themselves with height: 100%."
+  [props & children]
+  (into [panel* (update props :style #(merge {:height "100%"} %))] children))
+
+(def separator (r/adapt-react-class Separator))
+
+(defn resize-handle []
+  [separator {:className "resize-handle"}])
+
+;; Header
+
+(defn header
+  "Page header: title and app version on the left, logo on the right.
+  Styled by the .app-header rules in style.css."
+  [{:keys [title app-version]}]
+  [:header.app-header
+   [:div.app-title
+    [:h1 title]
+    [:span.app-version app-version]]
+   [:img {:src "images/logo.svg" :alt "BCCDC logo" :height "48px"}]])
+
+(defn demo-notice
+  "A notice that the site is showing demo data. Renders nothing without a
+  message."
+  [message]
+  (when message
+    [:div.demo-notice {:role "note"} message]))
+
+;; Errors
+
+(defn error-banner
+  "Lists data files that failed to load, each with Retry and Dismiss.
+  `errors` is a seq of [url request] pairs (see
+  threshold-qc.requests/errors). Renders nothing when there are no
+  errors."
+  [{:keys [errors on-dismiss]}]
+  (when (seq errors)
+    [:div.error-banner {:role "alert"}
+     (for [[url {:keys [label message retry]}] errors]
+       ^{:key url}
+       [:div.error-banner-item
+        [:span [:strong "Couldn't load " label ": "] message]
+        [:span.error-banner-actions
+         [:button {:on-click retry} "Retry"]
+         [:button {:on-click #(on-dismiss url) :aria-label "Dismiss"} "×"]]])]))
+
+(def error-boundary
+  "Catches errors thrown while rendering its children, so a bug in one panel
+  shows a message there instead of blanking the whole page.
+
+  The error has to live in React state set by getDerivedStateFromError:
+  React re-renders the boundary straight after that, before
+  componentDidCatch runs, so anything set later is too late."
+  (r/create-class
+   {:display-name "ErrorBoundary"
+    :get-derived-state-from-error (fn [e] #js {:error e})
+    :component-did-catch (fn [_this e _info]
+                           (js/console.error "Render error caught by boundary" e))
+    :reagent-render
+    (fn [& children]
+      (let [^js this (r/current-component)
+            ^js state (.-state this)
+            error (when state (.-error state))]
+        (if error
+          [:div.panel-error
+           [:p [:strong "Something went wrong displaying this panel."]]
+           [:p.panel-error-detail (str (or (ex-message error) (.-message ^js error) error))]
+           [:button {:on-click #(.setState this #js {:error nil})} "Try again"]]
+          (into [:<>] children))))}))
+
+;; Cells
+
+(defn- select-contents!
+  "Select all the text inside DOM element `el`."
+  [el]
+  (some-> (js/window.getSelection) (.selectAllChildren el)))
+
+(defn- copy-button
+  "Copies `text` to the clipboard and briefly shows a tick. Needs a secure
+  context (https or localhost); clipboard failures fall back to selecting
+  the text so the user can press Ctrl+C."
+  [_text _select-fallback!]
+  (let [copied? (r/atom false)]
+    (fn [text select-fallback!]
+      [:button.copy-button
+       {:type "button"
+        :title "Copy to clipboard"
+        :aria-label (str "Copy " text)
+        :on-click (fn [e]
+                    (.stopPropagation e)
+                    (-> (js/navigator.clipboard.writeText text)
+                        (.then (fn []
+                                 (reset! copied? true)
+                                 (js/setTimeout #(reset! copied? false) 1500)))
+                        (.catch (fn [_] (select-fallback!)))))}
+       (if @copied? "✓" "⧉")])))
+
+(defn- id-cell
+  [{:keys [value copy-button?]}]
+  (let [text-el (atom nil)
+        select! #(some-> @text-el select-contents!)]
+    [:span.id-cell
+     [:span.id-cell-text {:ref #(reset! text-el %)
+                          :on-double-click select!}
+      value]
+     (when (and copy-button? value js/navigator.clipboard)
+       [copy-button value select!])]))
+
+(defn id-cell-renderer
+  "Returns a cellRenderer for ID columns. IDs like
+  20251201_SH01234_0012_ASC2104829-SC3 contain a \"-\", which the browser
+  treats as a word break; double-clicking these cells selects the whole ID
+  instead. With `copy-button?`, a copy button appears when the row is
+  hovered."
+  [& {:keys [copy-button?]}]
+  (fn [^js params]
+    (r/as-element [id-cell {:value (.-value params)
+                            :copy-button? copy-button?}])))
+
+(defn link-cell-renderer
+  "Returns a cellRenderer that shows the cell's URL as a link labelled
+  `text`, opening in a new tab."
+  [text]
+  (fn [^js params]
+    (when-let [href (.-value params)]
+      (r/as-element [:a.link-button {:href href :target "_blank" :rel "noopener noreferrer"} text]))))
+
+(defn fixed
+  "A valueFormatter showing numbers with `decimals` decimal places. Values
+  stay numbers in the row data, so sorting and number filters work on them.
+  Missing values are shown blank. If `decimals` is nil, numbers are shown in
+  full."
+  [decimals]
+  (fn [^js params]
+    (let [v (.-value params)]
+      (cond
+        (not (number? v)) ""
+        (nil? decimals) (str v)
+        :else (.toFixed v decimals)))))
+
+(defn link-column
+  "Column def for a column of links."
+  [field header-name text]
+  {:field field
+   :headerName header-name
+   :cellRenderer (link-cell-renderer text)
+   :width 90
+   :minWidth 90
+   :sortable false
+   :filter false
+   :floatingFilter false})
+
+;; Tables
+
+(def default-col-def
+  ;; :minWidth stops sizeColumnsToFit squeezing headers into unreadable
+  ;; stubs in a narrow table; it scrolls sideways instead.
+  {:minWidth 100
+   :sortable true
+   :resizable true
+   :filter true
+   :floatingFilter true})
+
+(defn today-iso-date
+  "Today's local date as YYYY-MM-DD, for export file names."
+  []
+  (let [d (js/Date.)
+        pad #(.padStart (str %) 2 "0")]
+    (str (.getFullYear d) "-" (pad (inc (.getMonth d))) "-" (pad (.getDate d)))))
+
+(defn- table
+  "An ag-grid table that fills its container, with an Export CSV button
+  below it when `export-file-name` is given. `opts` is merged over the
+  defaults shared by every table on the page.
+
+  `loading?` shows ag-grid's loading overlay; `no-rows-message` is shown
+  when there are no rows; `on-first-data-rendered` is called with the grid
+  event once rows appear. Columns are fitted to the table's width unless
+  `size-to-fit?` is false."
+  [_props _opts]
+  (let [grid-api (atom nil)
+        ;; ag-grid doesn't redraw a no-rows overlay that's already showing
+        ;; when overlayNoRowsTemplate changes, so the message would go stale
+        ;; (e.g. after a run is deselected). This overlay component reads
+        ;; the message from a ratom instead, so it updates in place.
+        message (r/atom nil)
+        no-rows-overlay (r/reactify-component (fn [] [:span @message]))]
+    (fn [{:keys [loading? no-rows-message on-first-data-rendered export-file-name size-to-fit?]
+          :or {size-to-fit? true}}
+         opts]
+      (reset! message (or no-rows-message "No rows"))
+      (let [fit! (fn [^js e] (when size-to-fit? (.sizeColumnsToFit (.-api e))))]
+        [:div.table-panel
+         [:div.ag-theme-balham.table-grid
+          [ag-grid-react
+           (merge {:loading (boolean loading?)
+                   :noRowsOverlayComponent no-rows-overlay
+                   :defaultColDef default-col-def
+                   :theme "legacy"
+                   :pagination false
+                   :enableCellTextSelection true
+                   :enableBrowserTooltips true
+                   :onGridReady (fn [^js e] (reset! grid-api (.-api e)))
+                   :onFirstDataRendered (fn [^js e]
+                                          (fit! e)
+                                          (when on-first-data-rendered (on-first-data-rendered e)))
+                   :onGridSizeChanged fit!}
+                  opts)]]
+         (when export-file-name
+           [:div.table-toolbar
+            [:button {:on-click #(some-> ^js @grid-api
+                                         (.exportDataAsCsv #js {:fileName (export-file-name)}))}
+             "Export CSV"]])]))))
+
+;; Column definitions
+
+(def verdict-class-rules
+  "cellClassRules colouring speccheck results and species check verdicts, via
+  the qc-* classes in style.css. Verdicts that aren't a call either way
+  (e.g. \"no_hit\") are grey. Cells without a verdict aren't coloured."
+  (let [classes {"PASS" "qc-pass" "match" "qc-pass"
+                 "WARN" "qc-warn"
+                 "FAIL" "qc-fail" "mismatch" "qc-fail"}
+        class-of (fn [^js params]
+                   (when-some [v (.-value params)]
+                     (get classes v "qc-undetermined")))]
+    (into {}
+          (map (fn [class] [class #(= class (class-of %))]))
+          ["qc-pass" "qc-warn" "qc-fail" "qc-undetermined"])))
+
+(defn- scaled-value-getter
+  "A valueGetter that multiplies `field` by `scale`, so that sorting and
+  filtering use the value that's displayed. Missing values stay missing."
+  [field scale]
+  (fn [^js params]
+    (let [v (gobj/getValueByKeys params "data" field)]
+      (when (number? v) (* scale v)))))
+
+(defn column-def
+  "Turn a column (or group of columns) from `threshold-qc.columns` into an
+  ag-grid column definition."
+  [{:keys [field header doc type decimals scale width columns tooltip-field]
+    :or {width 105}}]
+  (if columns
+    {:headerName header
+     :children (map column-def columns)}
+    (merge {:field field
+            :headerName header
+            :headerTooltip doc
+            ;; Fitting the columns to the table may widen them, but not make
+            ;; them too narrow to read.
+            :width width
+            :minWidth width
+            :wrapHeaderText true
+            :autoHeaderHeight true
+            :tooltipField (or tooltip-field field)}
+           (case type
+             :id {:width 170
+                  :minWidth 170
+                  :pinned "left"
+                  :filter "agTextColumnFilter"
+                  :cellRenderer (id-cell-renderer)}
+             :number (cond-> {:type "numericColumn"
+                              :filter "agNumberColumnFilter"
+                              :tooltipField nil
+                              :valueFormatter (fixed decimals)}
+                       scale (assoc :valueGetter (scaled-value-getter field scale)))
+             :verdict {:filter "agTextColumnFilter"
+                       :cellClassRules verdict-class-rules}
+             :text {:filter "agTextColumnFilter"}))))
+
+;; Sequencing runs table
+
+(defn local-date
+  "The date part of an ISO 8601 timestamp, as written by the collector (in its
+  own time zone)."
+  [timestamp]
+  (when (string? timestamp)
+    (first (str/split timestamp #"T"))))
+
+(def sequencing-runs-column-defs
+  [{:field "run_id"
+    :headerName "Run ID"
+    :width 345
+    :filter "agTextColumnFilter"
+    :cellRenderer (id-cell-renderer :copy-button? true)
+    :comparator run-id/compare-run-ids
+    :sort "desc"}
+   {:field "sequencer_type"
+    :headerName "Sequencer"
+    :width 105
+    :filter "agTextColumnFilter"}
+   (link-column "multiqc_link" "MultiQC" "MultiQC")
+   {:field "num_libraries"
+    :headerName "Libraries"
+    :headerTooltip "Number of libraries"
+    :width 100
+    :type "numericColumn"
+    :filter "agNumberColumnFilter"}
+   {:field "pipeline_version"
+    :headerName "Pipeline Version"
+    :headerTooltip "Version of threshold that the run was analyzed with"
+    :width 130
+    :filter "agTextColumnFilter"}
+   {:field "timestamp_collected"
+    :headerName "Collected"
+    :headerTooltip "When the results were added to this site"
+    :tooltipField "timestamp_collected"
+    :width 120
+    :filter "agTextColumnFilter"
+    :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))}])
+
+(defn sequencing-runs-table
+  "Sequencing runs table. One run may be selected at a time.
+  Also takes :loading?, :no-rows-message and :on-first-data-rendered
+  (see `table`).
+
+  Columns keep their own widths rather than being fitted to the panel, so
+  widening the panel reveals more of them."
+  [{:keys [row-data on-selection-changed] :as props}]
+  [table (assoc props
+                :size-to-fit? false
+                :export-file-name #(str (today-iso-date) "_sequencing_runs.csv"))
+   {:columnDefs sequencing-runs-column-defs
+    :rowData row-data
+    :getRowId (fn [^js params] (.. params -data -run_id))
+    :rowSelection {:mode "singleRow" :checkboxes true}
+    :onSelectionChanged on-selection-changed}])
+
+;; Library tables
+
+(defn library-table
+  "A table with a row for each library in the selected run. `columns` are from
+  `threshold-qc.columns`, and `view-name` is used to name the exported file.
+  Also takes :loading?, :no-rows-message and :size-to-fit? (see `table`)."
+  [{:keys [row-data run-id columns view-name] :as props}]
+  [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
+   {:columnDefs (map column-def columns)
+    :rowData row-data
+    :getRowId (fn [^js params] (.. params -data -library_id))}])
+
+(defn tabs
+  "A row of tabs. `items` are maps with an :id and a :label."
+  [{:keys [items selected on-select label]}]
+  [:div.tabs {:role "group" :aria-label label}
+   (for [{:keys [id label]} items]
+     ^{:key id}
+     [:button.tab {:type "button"
+                   :aria-pressed (= id selected)
+                   :on-click #(on-select id)}
+      label])])

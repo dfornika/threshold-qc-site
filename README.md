@@ -1,0 +1,53 @@
+# Threshold QC Site
+
+A site for reviewing quality control data for Illumina and nanopore sequencing runs that have been analyzed with
+[threshold](https://github.com/BCCDC-PHL/threshold).
+
+It's intended to replace [routine-sequence-qc-site](https://github.com/BCCDC-PHL/routine-sequence-qc-site) and
+[routine-nanopore-qc-site](https://github.com/BCCDC-PHL/routine-nanopore-qc-site) eventually. Until then, those are still in use.
+
+# Data
+
+It's a static site, that reads the files written by [threshold-qc-collector](https://github.com/BCCDC-PHL/threshold-qc-collector) from `data/`:
+
+| File | Used for |
+|---|---|
+| `sequencing_runs.json` | The list of sequencing runs |
+| `library-qc/<SEQUENCING_RUN_ID>_library_qc.json` | The library tables. Loaded when a run is selected |
+| `multiqc/<SEQUENCING_RUN_ID>_multiqc.html` | Linked to from the list of sequencing runs |
+
+The library QC fields are the columns of threshold's `sample_summary.csv`, which are described in
+[its documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/output.md#column-dictionary).
+
+## Adding or changing a column
+
+Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns in the overview, and in each of the tabs below it.
+Fields that aren't listed there are still shown in the "All Fields" tab, so nothing needs to be changed here when the pipeline adds a metric.
+If the pipeline renames a field, its column will be blank until it's renamed here too.
+
+# Development
+
+The site is written in [ClojureScript](https://clojurescript.org/), and built with [shadow-cljs](https://github.com/thheller/shadow-cljs).
+You'll need a JDK (21 or later), [Clojure](https://clojure.org/guides/install_clojure), and Node.js.
+
+```
+npm install
+npm run demo-data    # Generate made-up data, in target/demo
+npm run dev
+```
+
+Then open http://localhost:9511 for the demo data, or http://localhost:9510 for data that you've copied to `resources/public/data`.
+
+To run the tests:
+
+```
+npm test
+```
+
+# Deployment
+
+```
+scripts/create-deployment.sh
+```
+
+This writes `target/deploy/threshold-qc.tar.gz`. Extract it on the web server, and make the collector's output directory available as `data`, beside `index.html`.
