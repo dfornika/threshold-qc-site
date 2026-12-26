@@ -1,7 +1,8 @@
 (ns threshold-qc.columns
-  "Which fields of the library QC data are shown, and how.
+  "Which fields of the library QC data, and which run QC metrics, are shown,
+  and how.
 
-  The fields are the columns of threshold's sample_summary.csv, which the
+  The library QC fields are the columns of threshold's sample_summary.csv, which the
   collector passes through under the same names (except that `sample` is
   `library_id`). They're described in threshold's docs/output.md.
 
@@ -40,6 +41,48 @@
 
 (defn- group [header & columns]
   {:header header :columns columns})
+
+;; Run QC metrics
+
+(def run-qc-metrics
+  "Groups of run QC metrics, in the order they're shown in the runs table.
+  `:metric` is the name used in a run's :checked_metrics. Metrics that aren't
+  listed here are added by `run-qc-metric-groups`."
+  [{:header "Illumina Run QC"
+    :metrics [{:metric "ErrorRate" :header "Error Rate (%)" :decimals 2 :unit "%"
+               :doc "Sequencing error rate, estimated from PhiX"}
+              {:metric "PercentPf" :header "Pass Filter (%)" :decimals 2 :unit "%"
+               :doc "Percentage of clusters that passed filter"}
+              {:metric "PercentGtQ30" :header "Q30 (%)" :decimals 2 :unit "%"
+               :doc "Percentage of bases with a quality score over 30"}
+              {:metric "PercentAligned" :header "PhiX Aligned (%)" :decimals 2 :unit "%"
+               :doc "Percentage of reads that aligned to PhiX"}
+              {:metric "YieldTotal" :header "Yield (Gb)" :decimals 2 :unit " Gb"
+               :doc "Total yield, in gigabases"}]}
+   {:header "Nanopore Run QC"
+    :metrics [{:metric "PercentReadsPassed" :header "Reads Passed (%)" :decimals 2 :unit "%"
+               :doc "Percentage of reads that passed basecaller quality filtering"}
+              {:metric "NumReadsPassed" :header "Reads Passed" :decimals 0 :unit ""
+               :doc "Number of reads that passed basecaller quality filtering"}
+              {:metric "ReadN50" :header "Read N50 (bp)" :decimals 0 :unit " bp"
+               :doc "N50 of the reads that passed"}]}
+   {:header "Run QC"
+    :metrics [{:metric "SumSampleFastqFileSizesMb" :header "Fastq Data (MB)" :decimals 0 :unit " MB"
+               :doc "Total size of the fastq files of all samples"}]}])
+
+(defn run-qc-metric-groups
+  "`run-qc-metrics`, with any others that are in the data added to the last
+  group."
+  [runs]
+  (let [known (into #{} (comp (mapcat :metrics) (map :metric)) run-qc-metrics)
+        other (->> runs
+                   (mapcat #(get-in % [:run_qc_check :checked_metrics]))
+                   (keep :metric)
+                   (remove known)
+                   distinct
+                   sort
+                   (map (fn [metric] {:metric metric :header metric :unit ""})))]
+    (update-in run-qc-metrics [(dec (count run-qc-metrics)) :metrics] into other)))
 
 ;; Columns that appear in more than one view
 

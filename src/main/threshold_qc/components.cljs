@@ -242,12 +242,14 @@
 ;; Column definitions
 
 (def verdict-class-rules
-  "cellClassRules colouring speccheck results and species check verdicts, via
+  "cellClassRules colouring run QC and speccheck results, and species check verdicts, via
   the qc-* classes in style.css. Verdicts that aren't a call either way
   (e.g. \"no_hit\") are grey. Cells without a verdict aren't coloured."
   (let [classes {"PASS" "qc-pass" "match" "qc-pass"
                  "WARN" "qc-warn"
-                 "FAIL" "qc-fail" "mismatch" "qc-fail"}
+                 "FAIL" "qc-fail" "mismatch" "qc-fail"
+                 ;; Also a pass in routine-sequence-qc-site
+                 "PASS_WITH_WARNINGS" "qc-pass"}
         class-of (fn [^js params]
                    (when-some [v (.-value params)]
                      (get classes v "qc-undetermined")))]
@@ -305,37 +307,82 @@
   (when (string? timestamp)
     (first (str/split timestamp #"T"))))
 
-(def sequencing-runs-column-defs
-  [{:field "run_id"
-    :headerName "Run ID"
-    :width 345
-    :filter "agTextColumnFilter"
-    :cellRenderer (id-cell-renderer :copy-button? true)
-    :comparator run-id/compare-run-ids
-    :sort "desc"}
-   {:field "sequencer_type"
-    :headerName "Sequencer"
-    :width 105
-    :filter "agTextColumnFilter"}
-   (link-column "multiqc_link" "MultiQC" "MultiQC")
-   {:field "num_libraries"
-    :headerName "Libraries"
-    :headerTooltip "Number of libraries"
-    :width 100
-    :type "numericColumn"
-    :filter "agNumberColumnFilter"}
-   {:field "pipeline_version"
-    :headerName "Pipeline Version"
-    :headerTooltip "Version of threshold that the run was analyzed with"
-    :width 130
-    :filter "agTextColumnFilter"}
-   {:field "timestamp_collected"
-    :headerName "Collected"
-    :headerTooltip "When the results were added to this site"
-    :tooltipField "timestamp_collected"
-    :width 120
-    :filter "agTextColumnFilter"
-    :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))}])
+(defn threshold-text
+  "Describe the threshold of a checked metric, e.g. \"Must be above 70%\". nil
+  if it has none."
+  [{:keys [threshold pass_above_or_below]} unit]
+  (when (some? threshold)
+    (str "Must be " (when pass_above_or_below (str pass_above_or_below " ")) threshold unit)))
+
+(defn run-qc-metric-column-def
+  "Runs table column for a metric from `threshold-qc.columns/run-qc-metrics`.
+  The cell is highlighted if the metric failed, and its tooltip shows the
+  threshold that was applied to that run."
+  [{:keys [metric header doc decimals unit]}]
+  (let [metric-field (fn [^js params field]
+                       (gobj/getValueByKeys params "data" "qc_metrics" metric field))]
+    {:colId metric
+     :headerName header
+     :headerTooltip doc
+     :width 115
+     :wrapHeaderText true
+     :autoHeaderHeight true
+     :type "numericColumn"
+     :filter "agNumberColumnFilter"
+     :valueGetter #(metric-field % "value")
+     :valueFormatter (fixed decimals)
+     :tooltipValueGetter #(threshold-text {:threshold (metric-field % "threshold")
+                                           :pass_above_or_below (metric-field % "pass_above_or_below")}
+                                          unit)
+     :cellClassRules {"qc-fail" #(= "FAIL" (metric-field % "pass_fail"))
+                      "qc-undetermined" #(= "UNDETERMINED" (metric-field % "pass_fail"))}}))
+
+(defn sequencing-runs-column-defs
+  "`metric-groups` are from `threshold-qc.columns/run-qc-metric-groups`."
+  [metric-groups]
+  (into
+    [{:field "run_id"
+      :headerName "Run ID"
+      :width 345
+      :filter "agTextColumnFilter"
+      :cellRenderer (id-cell-renderer :copy-button? true)
+      :comparator run-id/compare-run-ids
+      :sort "desc"}
+     {:field "run_qc_check.overall_qc_pass_fail"
+      :headerName "Run QC"
+      :headerTooltip "Overall result of the run-level QC check"
+      :width 100
+      :filter "agTextColumnFilter"
+      :cellClassRules verdict-class-rules
+      :tooltipValueGetter (fn [^js params]
+                            (when (nil? (.-value params))
+                              "There's no QC check for this run"))}
+     {:field "sequencer_type"
+      :headerName "Sequencer"
+      :width 105
+      :filter "agTextColumnFilter"}
+     (link-column "multiqc_link" "MultiQC" "MultiQC")
+     {:field "num_libraries"
+      :headerName "Libraries"
+      :headerTooltip "Number of libraries"
+      :width 100
+      :type "numericColumn"
+      :filter "agNumberColumnFilter"}
+     {:field "pipeline_version"
+      :headerName "Pipeline Version"
+      :headerTooltip "Version of threshold that the run was analyzed with"
+      :width 130
+      :filter "agTextColumnFilter"}
+     {:field "timestamp_collected"
+      :headerName "Collected"
+      :headerTooltip "When the results were added to this site"
+      :tooltipField "timestamp_collected"
+      :width 120
+      :filter "agTextColumnFilter"
+      :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))}]
+    (for [{:keys [header metrics]} metric-groups]
+      {:headerName header
+       :children (map run-qc-metric-column-def metrics)})))
 
 (defn sequencing-runs-table
   "Sequencing runs table. One run may be selected at a time.
@@ -344,11 +391,11 @@
 
   Columns keep their own widths rather than being fitted to the panel, so
   widening the panel reveals more of them."
-  [{:keys [row-data on-selection-changed] :as props}]
+  [{:keys [row-data metric-groups on-selection-changed] :as props}]
   [table (assoc props
                 :size-to-fit? false
                 :export-file-name #(str (today-iso-date) "_sequencing_runs.csv"))
-   {:columnDefs sequencing-runs-column-defs
+   {:columnDefs (sequencing-runs-column-defs metric-groups)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -run_id))
     :rowSelection {:mode "singleRow" :checkboxes true}

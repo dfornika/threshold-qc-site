@@ -12,17 +12,19 @@ It's a static site, that reads the files written by [threshold-qc-collector](htt
 
 | File | Used for |
 |---|---|
-| `sequencing_runs.json` | The list of sequencing runs |
+| `sequencing_runs.json` | The list of sequencing runs, and their run-level QC checks |
 | `library-qc/<SEQUENCING_RUN_ID>_library_qc.json` | The library tables. Loaded when a run is selected |
 | `multiqc/<SEQUENCING_RUN_ID>_multiqc.html` | Linked to from the list of sequencing runs |
 
 The library QC fields are the columns of threshold's `sample_summary.csv`, which are described in
 [its documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/output.md#column-dictionary).
 
+Each sequencing run's `run_qc_check` has the results of its run-level QC check, or is `null` if there isn't one. Illumina and nanopore runs have different metrics.
+
 ## Adding or changing a column
 
-Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns in the overview, and in each of the tabs below it.
-Fields that aren't listed there are still shown in the "All Fields" tab, so nothing needs to be changed here when the pipeline adds a metric.
+Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns in the library overview, and in each of the tabs below it, and the run QC metrics.
+Library fields that aren't listed there are still shown in the "All Fields" tab, and run QC metrics at the end of the list of sequencing runs, so nothing needs to be changed here when the pipeline adds a metric.
 If the pipeline renames a field, its column will be blank until it's renamed here too.
 
 # Development
