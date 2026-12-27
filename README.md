@@ -3,9 +3,6 @@
 A site for reviewing quality control data for Illumina and nanopore sequencing runs that have been analyzed with
 [threshold](https://github.com/BCCDC-PHL/threshold).
 
-It's intended to replace [routine-sequence-qc-site](https://github.com/BCCDC-PHL/routine-sequence-qc-site) and
-[routine-nanopore-qc-site](https://github.com/BCCDC-PHL/routine-nanopore-qc-site) eventually. Until then, those are still in use.
-
 # Data
 
 It's a static site, that reads the files written by [threshold-qc-collector](https://github.com/BCCDC-PHL/threshold-qc-collector) from `data/`:
