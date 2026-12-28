@@ -296,6 +296,8 @@
                        scale (assoc :valueGetter (scaled-value-getter field scale)))
              :verdict {:filter "agTextColumnFilter"
                        :cellClassRules verdict-class-rules}
+             :alert {:filter "agTextColumnFilter"
+                     :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}}
              :text {:filter "agTextColumnFilter"}))))
 
 ;; Sequencing runs table
@@ -368,6 +370,16 @@
       :width 100
       :type "numericColumn"
       :filter "agNumberColumnFilter"}
+     {:field "num_failed_tasks"
+      :headerName "Failed Tasks"
+      :headerTooltip "Number of pipeline steps that failed, so their results are missing"
+      :width 100
+      :type "numericColumn"
+      :filter "agNumberColumnFilter"
+      :cellClassRules {"qc-fail" (fn [^js params] (pos? (.-value params)))}
+      :tooltipValueGetter (fn [^js params]
+                            (when (nil? (.-value params))
+                              "It isn't known whether any steps failed"))}
      {:field "pipeline_version"
       :headerName "Pipeline Version"
       :headerTooltip "Version of threshold that the run was analyzed with"
@@ -412,6 +424,14 @@
    {:columnDefs (map column-def columns)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -library_id))}])
+
+(defn failed-tasks-table
+  "A table with a row for each pipeline task that failed in the selected run.
+  Takes the same props as `library-table`."
+  [{:keys [row-data run-id columns view-name] :as props}]
+  [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
+   {:columnDefs (map column-def columns)
+    :rowData row-data}])
 
 (defn tabs
   "A row of tabs. `items` are maps with an :id and a :label."

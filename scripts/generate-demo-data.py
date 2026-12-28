@@ -276,6 +276,24 @@ def make_library(library_id, sequencer_type, outcome, rng):
     return record
 
 
+def fail_tasks(library_qc, rng):
+    """
+    Make some of the pipeline's tasks fail, as the collector writes them. The results
+    that are missing because of that are removed from `library_qc`.
+    """
+    failed_tasks = []
+    for process, prefix, exit_status in [("CHECKM2_PREDICT", "assembly_checkm2_", 137), ("RIKER_MULTI", "alignment_", 1)]:
+        for record in library_qc:
+            fields = [field for field in FIELDS if field.startswith(prefix)]
+            if record[fields[0]] is not None and rng.random() < 0.02:
+                record.update(dict.fromkeys(fields))
+                failed_tasks.append({"process": process, "tag": record["library_id"], "exit_status": exit_status, "attempts": 3})
+    if rng.random() < 0.1:
+        # Not for a single library
+        failed_tasks.append({"process": "FETCH_REFERENCE_GENOME", "tag": "GCF_000000000.1", "exit_status": 1, "attempts": 3})
+    return failed_tasks
+
+
 def make_run_qc_check(sequencer_type, failed_metric, rng):
     """A run-level QC check, as the collector writes it."""
     platform = "nanopore" if sequencer_type == "nanopore" else "illumina"
@@ -302,6 +320,7 @@ def write_json(path, data):
 
 def generate(output_dir, num_runs, seed, end):
     rng = random.Random(seed)
+    failures_rng = random.Random(seed)
     data_dir = Path(output_dir) / "data"
     # Only replace data that this script wrote.
     if data_dir.exists():
@@ -328,11 +347,12 @@ def generate(output_dir, num_runs, seed, end):
             library_id = f"DEMO{date:%y}-{i:03d}{n:03d}"
             library_qc.append(make_library(library_id, sequencer_type, outcome, rng))
         library_qc.append(make_library(f"NTC-{date:%y%m%d}", sequencer_type, "negative_control", rng))
-        write_json(data_dir / "library-qc" / f"{run_id}_library_qc.json", library_qc)
 
-        # The oldest run has no MultiQC report, pipeline version or run QC check,
-        # which the collector allows.
+        # The oldest run has no MultiQC report, pipeline version, failed tasks or
+        # run QC check, which the collector allows.
         complete = i > 0
+        failed_tasks = fail_tasks(library_qc, failures_rng) if complete else None
+        write_json(data_dir / "library-qc" / f"{run_id}_library_qc.json", library_qc)
         if complete:
             (data_dir / "multiqc" / f"{run_id}_multiqc.html").write_text(
                 f"<!DOCTYPE html><title>MultiQC</title><p>Demo placeholder for the MultiQC report of {run_id}.</p>\n")
@@ -342,6 +362,7 @@ def generate(output_dir, num_runs, seed, end):
             "num_libraries": len(library_qc),
             "has_multiqc_report": complete,
             "pipeline_version": "0.1.0" if complete else None,
+            "failed_tasks": failed_tasks,
             "run_qc_check": make_run_qc_check(sequencer_type, FAILED_RUNS.get(num_runs - 1 - i), rng) if complete else None,
             "timestamp_collected": f"{date + datetime.timedelta(days=2)}T09:30:00-08:00",
         })

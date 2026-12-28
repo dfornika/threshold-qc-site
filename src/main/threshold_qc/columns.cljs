@@ -16,7 +16,8 @@
 ;;   :field    field of the library QC record
 ;;   :header   column header
 ;;   :doc      header tooltip
-;;   :type     :text, :number, :verdict (coloured) or :id
+;;   :type     :text, :number, :verdict (coloured), :alert (red unless blank)
+;;             or :id
 ;;   :decimals decimal places shown (numbers only)
 ;;   :scale    multiply the value by this for display (numbers only)
 ;;   :width    minimum width, in pixels
@@ -107,6 +108,10 @@
 (def host-reads
   (number "dehost_host_pct" "Host Reads (%)" "Percentage of reads that were removed as host"))
 
+(def failed-tasks
+  {:field "failed_tasks" :header "Failed Tasks" :type :alert :width 150
+   :doc "Pipeline steps that failed for the library, so their results are missing.\nSteps that aren't for a single library are only in the \"Failed Tasks\" tab below."})
+
 (def clean-bases
   (megabases "clean_bases" "Clean Bases (Mb)" "Bases left after trimming and removing host reads"))
 
@@ -130,6 +135,7 @@
    (verdict "speccheck_overall_qc" "Assembly QC"
             "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check."
             :tooltip-field "speccheck_reasons")
+   failed-tasks
    top-species
    top-species-reads
    host-reads
@@ -207,6 +213,16 @@
             (number "assembly_busco_missing_pct" "Missing (%)" "Missing genes")
             (text "assembly_busco_lineage" "Lineage" "BUSCO lineage used" :width 180))]}])
 
+(def failed-tasks-view
+  "Unlike the other views, this has a row for each of the run's :failed_tasks."
+  {:id :failed-tasks
+   :label "Failed Tasks"
+   :columns
+   [(text "process" "Step" "The pipeline process that failed" :width 220)
+    (text "tag" "Applied To" "Usually a library ID, but some steps are for something else: e.g. for FETCH_REFERENCE_GENOME, it's the accession of the genome" :width 220)
+    (integer "exit_status" "Exit Status" "Exit status of the last attempt. 137 usually means that it ran out of memory. Blank if there wasn't one.")
+    (integer "attempts" "Attempts" "Number of times that it was tried")]})
+
 (defn leaf-columns
   "The columns in `columns`, including those inside groups."
   [columns]
@@ -238,7 +254,9 @@
 (defn views
   "All of the views offered as tabs, for a run's library QC `records`."
   [records]
-  (conj detail-views {:id :all
-                      :label "All Fields"
-                      :fit? false
-                      :columns (all-fields-columns records)}))
+  (conj detail-views
+        failed-tasks-view
+        {:id :all
+         :label "All Fields"
+         :fit? false
+         :columns (all-fields-columns records)}))
