@@ -93,17 +93,19 @@
 (def project-id
   (text "project_id" "Project ID" "Project ID, from the samplesheet" :width 150))
 
-(def sylph-verdict
-  (verdict "sylph_verdict" "Species Check"
-           "Whether the species found by sylph is one that was expected for the library"
+;; threshold chooses which tool decides the species of each library, sylph or
+;; kraken2, so these can come from either.
+
+(def species-verdict
+  (verdict "species_verdict" "Species Check"
+           "Whether the species that was found is one that was expected for the library.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab below."
            :width 130))
 
 (def top-species
-  (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 200))
+  (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 200))
 
 (def top-species-reads
-  (number "sylph_top_sequence_abundance_pct" "Species Reads (%)"
-          "Percentage of all reads that sylph assigned to the top species"))
+  (number "species_top_pct" "Species Reads (%)" "Percentage of all reads that are the top species"))
 
 (def host-reads
   (number "dehost_host_pct" "Host Reads (%)" "Percentage of reads that were removed as host"))
@@ -131,7 +133,7 @@
   [library-id
    project-id
    (text "sample_type" "Sample Type" "Sample type, from the samplesheet")
-   sylph-verdict
+   species-verdict
    (verdict "speccheck_overall_qc" "Assembly QC"
             "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check."
             :tooltip-field "speccheck_reasons")
@@ -152,10 +154,15 @@
      (group "Expected"
             (text "expected_taxids" "Expected Taxa" "NCBI taxonomy IDs that the library was checked against")
             (text "expected_taxids_source" "Source" "Whether the expected taxa were set for the sample, or for its project"))
-     (group "sylph"
-            sylph-verdict
+     (group "Result"
+            species-verdict
+            (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type")
             top-species
-            top-species-reads
+            top-species-reads)
+     (group "sylph"
+            (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 130)
+            (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 200)
+            (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species")
             (number "sylph_top_adjusted_ani_pct" "ANI (%)" "Average nucleotide identity to the top genome")
             (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
             (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
