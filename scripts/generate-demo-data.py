@@ -26,7 +26,9 @@ from pathlib import Path
 FIELDS = """
 library_id platform sample_type samplesheet_expected_taxid project_id tags
 dehost_host_pct
-expected_taxids expected_taxids_source sylph_verdict sylph_matched_taxid
+expected_taxids expected_taxids_source
+species_id_method species_verdict species_top_name species_top_pct
+sylph_verdict sylph_matched_taxid
 sylph_top_species_name species_group sylph_top_species_taxid
 sylph_top_accession sylph_top_adjusted_ani_pct
 sylph_top_taxonomic_abundance_pct sylph_top_sequence_abundance_pct
@@ -93,7 +95,7 @@ RUN_QC_METRICS = {
 }
 
 # What happens to a library, and how often
-OUTCOMES = {"good": 80, "low_depth": 6, "contaminated": 5, "wrong_species": 4, "metagenomic": 5}
+OUTCOMES = {"good": 80, "low_depth": 6, "contaminated": 5, "wrong_species": 4, "metagenomic": 5, "targeted": 5}
 
 
 # Runs that fail run QC, counting back from the latest: the metric that they fail
@@ -119,6 +121,19 @@ def make_run_id(sequencer_type, date, number, rng):
 
 
 def make_library(library_id, sequencer_type, outcome, rng):
+    """A library QC record, with the species check's result from the tool that decided it."""
+    record = make_measurements(library_id, sequencer_type, outcome, rng)
+    if outcome == "targeted":
+        # sylph can't find a genome from a few genes, so threshold goes by kraken2 for these.
+        record.update({"species_id_method": "kraken2", "species_verdict": record["kraken2_verdict"], "species_top_name": record["kraken2_top_taxon"],
+                       "species_top_pct": record["kraken2_expected_pct"]})
+    else:
+        record.update({"species_id_method": "sylph", "species_verdict": record["sylph_verdict"], "species_top_name": record["sylph_top_species_name"],
+                       "species_top_pct": record["sylph_top_sequence_abundance_pct"]})
+    return record
+
+
+def make_measurements(library_id, sequencer_type, outcome, rng):
     """
     A library QC record. Anything that threshold wouldn't measure for this kind
     of library is None.
@@ -163,6 +178,23 @@ def make_library(library_id, sequencer_type, outcome, rng):
             "kraken2_verdict": "not_checked",
             "kraken2_classified_pct": round(rng.uniform(0, 20), 2),
             "species_check_concordance": "no_call",
+        })
+        return record
+
+    if outcome == "targeted":
+        record.update({
+            "sample_type": "amplicon_targeted",
+            "project_id": "tb_amr_amplicon",
+            "expected_taxids": "1762",
+            "expected_taxids_source": "project",
+            "sylph_verdict": "no_hit",
+            "sylph_n_hits": 0,
+            "sylph_classified_pct": 0,
+            "kraken2_verdict": "match",
+            "kraken2_expected_pct": round(rng.uniform(90, 97), 2),
+            "kraken2_classified_pct": round(rng.uniform(98, 99.9), 2),
+            "kraken2_top_taxon": "Mycobacterium avium",
+            "species_check_concordance": "kraken2_only",
         })
         return record
 
