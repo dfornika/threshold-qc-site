@@ -22,7 +22,7 @@
 
 (deftest library-row-data-test
   (let [db-state {:selected-run-id "R1" :library-qc {"R1" [{:library_id "L1"}]}}]
-    (is (= [{:library_id "L1" :failed_tasks nil}] (core/library-row-data db-state)))
+    (is (= [{:library_id "L1" :any_failed_tasks nil}] (core/library-row-data db-state)))
     (testing "empty, not nil, if there's no data"
       (is (= [] (core/library-row-data (dissoc db-state :selected-run-id))))
       (is (= [] (core/library-row-data (assoc db-state :selected-run-id "R2")))))))
@@ -42,9 +42,8 @@
       (is (= [5 0 nil] (map :num_failed_tasks (core/runs-row-data db-state))))
       (is (= "No failed tasks" (core/failed-tasks-no-rows-message (select "R2"))))
       (is (re-find #"isn't known" (core/failed-tasks-no-rows-message (select "R3")))))
-    (testing "libraries only get their own"
-      (is (= ["SHOVILL, CHECKM2_PREDICT" nil]
-             (map :failed_tasks (core/library-row-data (select "R1"))))))
+    (testing "only the libraries that tasks failed for are flagged"
+      (is (= ["Yes" nil] (map :any_failed_tasks (core/library-row-data (select "R1"))))))
     (is (= tasks (core/failed-tasks (select "R1"))))))
 
 (deftest selected-view-test

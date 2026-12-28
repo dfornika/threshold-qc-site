@@ -1,6 +1,5 @@
 (ns threshold-qc.core
-  (:require [clojure.string :as str]
-            [reagent.dom.client :as rdomc]
+  (:require [reagent.dom.client :as rdomc]
             [ag-grid-community :as ag-grid-community]
             [threshold-qc.columns :as columns]
             [threshold-qc.components :as c]
@@ -75,23 +74,16 @@
   (let [run-id (:selected-run-id db-state)]
     (:failed_tasks (some #(when (= run-id (:run_id %)) %) (:runs db-state)))))
 
-(defn failed-tasks-by-library
-  "Map of library ID to a description of the tasks that failed for it, e.g.
-  \"SHOVILL, BUSCO_BUSCO\". Tasks that aren't for a library are included too,
-  under whatever they were for."
-  [tasks]
-  (update-vals (group-by :tag tasks)
-               #(str/join ", " (distinct (map :process %)))))
-
 (defn library-row-data
   "Library QC for the selected run. Empty rather than nil if there's none:
   ag-grid ignores nil row data, and would keep showing the libraries of the
   previously selected run.
 
-  Each library gets a :failed_tasks, describing the tasks that failed for it."
+  Each library gets an :any_failed_tasks flag: \"Yes\", or nil if none are known
+  to have failed for it."
   [db-state]
-  (let [failed (failed-tasks-by-library (failed-tasks db-state))]
-    (mapv #(assoc % :failed_tasks (get failed (:library_id %)))
+  (let [failed? (into #{} (map :tag) (failed-tasks db-state))]
+    (mapv #(assoc % :any_failed_tasks (when (failed? (:library_id %)) "Yes"))
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
 (defn selected-view
