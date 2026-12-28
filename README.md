@@ -9,7 +9,7 @@ It's a static site, that reads the files written by [threshold-qc-collector](htt
 
 | File | Used for |
 |---|---|
-| `sequencing_runs.json` | The list of sequencing runs, and their run-level QC checks |
+| `sequencing_runs.json` | The list of sequencing runs, their run-level QC checks, and the pipeline tasks that failed |
 | `library-qc/<SEQUENCING_RUN_ID>_library_qc.json` | The library tables. Loaded when a run is selected |
 | `multiqc/<SEQUENCING_RUN_ID>_multiqc.html` | Linked to from the list of sequencing runs |
 
@@ -17,6 +17,9 @@ The library QC fields are the columns of threshold's `sample_summary.csv`, which
 [its documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/output.md#column-dictionary).
 
 Each sequencing run's `run_qc_check` has the results of its run-level QC check, or is `null` if there isn't one. Illumina and nanopore runs have different metrics.
+
+Its `failed_tasks` are the pipeline tasks that failed, so their results are missing. They're matched to libraries by their `tag`. It's `null` if it isn't known
+whether any failed, which is also how it's shown for runs that were collected before the collector had this field.
 
 ## Adding or changing a column
 

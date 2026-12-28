@@ -56,17 +56,35 @@
                                (map (juxt :metric identity))
                                (get-in run [:run_qc_check :checked_metrics]))))
 
+(defn count-failed-tasks
+  "Add :num_failed_tasks to `run`. It's nil if it isn't known whether any
+  failed: older analyses have no record of it."
+  [{:keys [failed_tasks] :as run}]
+  (assoc run :num_failed_tasks (some-> failed_tasks count)))
+
 (defn runs-row-data [db-state]
   (->> (:runs db-state)
        (map add-multiqc-link)
-       (map index-qc-metrics)))
+       (map index-qc-metrics)
+       (map count-failed-tasks)))
+
+(defn failed-tasks
+  "The tasks that failed in the selected run. nil if that isn't known."
+  [db-state]
+  (let [run-id (:selected-run-id db-state)]
+    (:failed_tasks (some #(when (= run-id (:run_id %)) %) (:runs db-state)))))
 
 (defn library-row-data
   "Library QC for the selected run. Empty rather than nil if there's none:
   ag-grid ignores nil row data, and would keep showing the libraries of the
-  previously selected run."
+  previously selected run.
+
+  Each library gets an :any_failed_tasks flag: \"Yes\", or nil if none are known
+  to have failed for it."
   [db-state]
-  (get-in db-state [:library-qc (:selected-run-id db-state)] []))
+  (let [failed? (into #{} (map :tag) (failed-tasks db-state))]
+    (mapv #(assoc % :any_failed_tasks (when (failed? (:library_id %)) "Yes"))
+          (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
 (defn selected-view
   "The one of `views` whose tab is selected. The first, to begin with."
@@ -88,6 +106,12 @@
       (= :error (get-in db-state [:requests (loaders/library-qc-url run-id) :status]))
       "Library QC couldn't be loaded (see the message above)"
       :else "No library QC for this run")))
+
+(defn failed-tasks-no-rows-message [db-state]
+  (cond
+    (nil? (:selected-run-id db-state)) "Select a run to see its failed tasks"
+    (nil? (failed-tasks db-state)) "It isn't known whether any tasks failed in this run"
+    :else "No failed tasks"))
 
 (defn library-qc-loading?
   "True while the selected run's library QC is being loaded."
@@ -119,10 +143,16 @@
       ;; Keyed, so that each view gets a new table, with its columns sized to
       ;; fit.
       ^{:key id}
-      [c/library-table (assoc table-props
-                              :columns (:columns view)
-                              :view-name (name id)
-                              :size-to-fit? fit?)]]]))
+      (let [props (assoc table-props
+                         :columns (:columns view)
+                         :view-name (name id)
+                         :size-to-fit? fit?)]
+        (if (= id (:id columns/failed-tasks-view))
+          [c/failed-tasks-table (assoc props
+                                       :row-data (or (failed-tasks db-state) [])
+                                       :loading? false
+                                       :no-rows-message (failed-tasks-no-rows-message db-state))]
+          [c/library-table props]))]]))
 
 (defn app
   "Root component."

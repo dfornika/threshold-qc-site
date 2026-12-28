@@ -22,10 +22,29 @@
 
 (deftest library-row-data-test
   (let [db-state {:selected-run-id "R1" :library-qc {"R1" [{:library_id "L1"}]}}]
-    (is (= [{:library_id "L1"}] (core/library-row-data db-state)))
+    (is (= [{:library_id "L1" :any_failed_tasks nil}] (core/library-row-data db-state)))
     (testing "empty, not nil, if there's no data"
       (is (= [] (core/library-row-data (dissoc db-state :selected-run-id))))
       (is (= [] (core/library-row-data (assoc db-state :selected-run-id "R2")))))))
+
+(deftest failed-tasks-test
+  (let [tasks [{:process "SHOVILL" :tag "L1"}
+               {:process "CHECKM2_PREDICT" :tag "L1"}
+               {:process "CHECKM2_PREDICT" :tag "L1"}
+               {:process "FETCH_REFERENCE_GENOME" :tag "GCF_1.1"}
+               {:process "MULTIQC" :tag nil}]
+        db-state {:runs [{:run_id "R1" :failed_tasks tasks}
+                         {:run_id "R2" :failed_tasks []}
+                         {:run_id "R3"}]
+                  :library-qc {"R1" [{:library_id "L1"} {:library_id "L2"}]}}
+        select #(assoc db-state :selected-run-id %)]
+    (testing "none and unknown aren't the same"
+      (is (= [5 0 nil] (map :num_failed_tasks (core/runs-row-data db-state))))
+      (is (= "No failed tasks" (core/failed-tasks-no-rows-message (select "R2"))))
+      (is (re-find #"isn't known" (core/failed-tasks-no-rows-message (select "R3")))))
+    (testing "only the libraries that tasks failed for are flagged"
+      (is (= ["Yes" nil] (map :any_failed_tasks (core/library-row-data (select "R1"))))))
+    (is (= tasks (core/failed-tasks (select "R1"))))))
 
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]
