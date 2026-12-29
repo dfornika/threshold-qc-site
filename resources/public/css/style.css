@@ -199,6 +199,16 @@ html, body, #app {
   min-height: 0;
 }
 
+/* Cell text can be selected, but selecting headers gets in the way of dragging
+   their edges to resize columns. */
+.table-grid .ag-header {
+  user-select: none;
+}
+
+.table-grid .ag-header input {
+  user-select: text;
+}
+
 .table-toolbar {
   flex: 0 0 auto;
 }

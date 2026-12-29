@@ -88,10 +88,13 @@
   previously selected run.
 
   Each library gets an :any_failed_tasks flag: \"Yes\", or nil if none are known
-  to have failed for it."
+  to have failed for it. It also gets the :kraken2_verdict_pct that threshold
+  compared with its cutoff: Bracken's estimate if there is one, else kraken2's."
   [db-state]
   (let [failed? (into #{} (map :tag) (failed-tasks db-state))]
-    (mapv #(assoc % :any_failed_tasks (when (failed? (:library_id %)) "Yes"))
+    (mapv #(assoc %
+                  :any_failed_tasks (when (failed? (:library_id %)) "Yes")
+                  :kraken2_verdict_pct (or (:bracken_expected_pct %) (:kraken2_expected_pct %)))
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
 (defn matching-libraries

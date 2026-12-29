@@ -165,10 +165,18 @@
             (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185)
             (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
      (group "kraken2"
-            (verdict "kraken2_verdict" "Verdict" "Whether kraken2 found the expected taxa" :width 110)
-            (text "kraken2_top_taxon" "Top Taxon" "Most abundant taxon" :width 185))
+            (verdict "kraken2_verdict" "Verdict"
+                     "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently.\nIt doesn't depend on which species is most abundant."
+                     :width 110)
+            (number "kraken2_verdict_pct" "Reads in Expected Taxa (%)"
+                    "Percentage of the classified reads that are in the expected taxa, which decides the verdict.\nEstimated by Bracken where it can be, otherwise counted by kraken2."
+                    :width 110)
+            (text "kraken2_top_taxon" "Top Species"
+                  "Species with the most reads by kraken2's own count, which leaves out reads that several species share.\nWhere Bracken's top species is different, go by that one."
+                  :width 175))
      (group "Bracken"
-            (text "bracken_top_species" "Top Species" "Most abundant species. Illumina only." :width 185))]}
+            (text "bracken_top_species" "Top Species" "Most abundant species, after sharing out the reads that kraken2 couldn't assign to one species. Illumina only." :width 175)
+            (number "bracken_top_pct" "Species Reads (%)" "Percentage of the classified reads that are the top species" :width 90))]}
 
    {:id :species-numbers
     :label "Species Details"
@@ -181,11 +189,10 @@
             (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
             (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
      (group "kraken2"
-            (number "kraken2_expected_pct" "Expected (%)" "Percentage of the classified reads that are in the expected taxa")
+            (number "kraken2_expected_pct" "Reads in Expected Taxa (%)" "Percentage of the classified reads that are in the expected taxa" :width 110)
             (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified"))
      (group "Bracken"
-            (number "bracken_top_pct" "Top Species (%)" "Percentage of the classified reads that are the top species")
-            (number "bracken_expected_pct" "Expected (%)" "Percentage of the classified reads that are in the expected taxa"))]}
+            (number "bracken_expected_pct" "Reads in Expected Taxa (%)" "Percentage of the classified reads that are in the expected taxa" :width 110))]}
 
    {:id :depth
     :label "Reads & Depth"
@@ -209,7 +216,7 @@
      (fraction-as-percent "alignment_ref_bases_at_1x_frac" "Covered at 1x (%)" "Percentage of the reference covered at least once")
      (fraction-as-percent "alignment_ref_bases_at_10x_frac" "Covered at 10x (%)" "Percentage of the reference covered at least 10 times")
      (fraction-as-percent "alignment_reads_aligned_frac" "Reads Aligned (%)" "Percentage of reads that aligned to the reference")
-     (number "alignment_fold_80_penalty" "Fold-80 Penalty" "How much more sequencing 80% of the reference would need to reach the mean depth. 1 is even coverage.")
+     (number "alignment_fold_80_penalty" "Fold-80 Penalty" "How uneven the coverage is: the mean depth, divided by the depth that 80% of the reference reaches.\n1 is perfectly even, and higher is less even. 0 means that over 20% of the reference isn't covered at all.")
      (integer "alignment_median_insert_size_bp" "Insert Size (bp)" "Median insert size. Paired Illumina reads only.")]}
 
    {:id :assembly

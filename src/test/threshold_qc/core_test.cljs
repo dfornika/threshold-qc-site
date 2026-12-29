@@ -22,7 +22,15 @@
 
 (deftest library-row-data-test
   (let [db-state {:selected-run-id "R1" :library-qc {"R1" [{:library_id "L1"}]}}]
-    (is (= [{:library_id "L1" :any_failed_tasks nil}] (core/library-row-data db-state)))
+    (is (= [{:library_id "L1" :any_failed_tasks nil :kraken2_verdict_pct nil}] (core/library-row-data db-state)))
+    (testing "the percentage behind kraken2's verdict is Bracken's, if there is one"
+      (is (= [46.02 43.94 0]
+             (map :kraken2_verdict_pct
+                  (core/library-row-data
+                   (assoc-in db-state [:library-qc "R1"]
+                             [{:library_id "L1" :kraken2_expected_pct 43.94 :bracken_expected_pct 46.02}
+                              {:library_id "L2" :kraken2_expected_pct 43.94 :bracken_expected_pct nil}
+                              {:library_id "L3" :kraken2_expected_pct 0.5 :bracken_expected_pct 0}]))))))
     (testing "empty, not nil, if there's no data"
       (is (= [] (core/library-row-data (dissoc db-state :selected-run-id))))
       (is (= [] (core/library-row-data (assoc db-state :selected-run-id "R2")))))))

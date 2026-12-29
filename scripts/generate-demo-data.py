@@ -129,8 +129,8 @@ def make_library(library_id, sequencer_type, outcome, rng):
     record = make_measurements(library_id, sequencer_type, outcome, rng)
     if outcome == "targeted":
         # sylph can't find a genome from a few genes, so threshold goes by kraken2 for these.
-        record.update({"species_id_method": "kraken2", "species_verdict": record["kraken2_verdict"], "species_top_name": record["kraken2_top_taxon"],
-                       "species_top_pct": record["kraken2_expected_pct"]})
+        record.update({"species_id_method": "kraken2", "species_verdict": record["kraken2_verdict"], "species_top_name": record["bracken_top_species"],
+                       "species_top_pct": record["bracken_top_pct"]})
     else:
         record.update({"species_id_method": "sylph", "species_verdict": record["sylph_verdict"], "species_top_name": record["sylph_top_species_name"],
                        "species_top_pct": record["sylph_top_sequence_abundance_pct"]})
@@ -198,8 +198,20 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "kraken2_expected_pct": round(rng.uniform(90, 97), 2),
             "kraken2_classified_pct": round(rng.uniform(98, 99.9), 2),
             "kraken2_top_taxon": "Mycobacterium avium",
+            "bracken_expected_pct": round(rng.uniform(97, 99.8), 2),
+            "bracken_top_species": "Mycobacterium avium",
+            "bracken_top_pct": round(rng.uniform(95, 97), 2),
             "species_check_concordance": "kraken2_only",
         })
+        # Mixed: the top species is an expected one, but most of the reads aren't.
+        if rng.random() < 0.25:
+            record.update({
+                "kraken2_verdict": "mismatch",
+                "kraken2_expected_pct": 43.94,
+                "kraken2_top_taxon": "Rothia mucilaginosa",
+                "bracken_expected_pct": 46.02,
+                "bracken_top_pct": 26.41,
+            })
         return record
 
     if outcome == "metagenomic":
