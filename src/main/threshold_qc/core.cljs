@@ -17,14 +17,17 @@
 
 (defn run-selected
   "selectionChanged handler for the runs table: load library QC for the newly
-  selected run. The event also fires when a run is deselected; then there's
-  nothing to load, and the library tables are cleared."
+  selected run, and collapse the runs table if it was expanded, since it covers
+  them. The event also fires when a run is deselected; then there's nothing to
+  load, and the library tables are cleared."
   [^js e]
   (let [^js row (first (.getSelectedRows (.-api e)))
         run-id (when row (.-run_id row))]
     (when run-id
       (loaders/load-library-qc run-id))
-    (swap! db assoc :selected-run-id run-id)))
+    (swap! db (fn [db-state]
+                (cond-> (assoc db-state :selected-run-id run-id)
+                  run-id (assoc :runs-expanded? false))))))
 
 (defn restore-run-selection
   "Select the run recorded in the db once the runs grid has rows. The grid
@@ -35,15 +38,33 @@
   (when-let [run-id (:selected-run-id @db)]
     (some-> (.getRowNode (.-api e) run-id) (.setSelected true))))
 
+(defn show-selected-run
+  "Keep the selected run in sight when the runs table changes size: it may have been
+  far down the list when the table was expanded."
+  [^js e]
+  (when-let [run-id (:selected-run-id @db)]
+    (when-let [^js node (.getRowNode (.-api e) run-id)]
+      ;; It has no row index if it doesn't match the table's filters.
+      (when (some? (.-rowIndex node))
+        ;; Not just at the edge, where the horizontal scrollbar can cover it.
+        (.ensureNodeVisible (.-api e) node "middle")))))
+
+(defn expand-runs! [expanded?]
+  (swap! db assoc :runs-expanded? expanded?))
+
 (defn select-view! [view-id]
   (swap! db assoc :selected-view view-id))
 
+(defonce ^{:doc "ag-grid API of the libraries table"} libraries-grid (atom nil))
+
 (defn libraries-filtered!
-  "Record which libraries match the overview's filters (nil if it has none), so
-  that the tables below it only show those."
-  [library-ids]
-  (when (not= library-ids (:filtered-library-ids @db))
-    (swap! db assoc :filtered-library-ids library-ids)))
+  "Record the libraries table's filters (see `threshold-qc.components/library-table`)."
+  [filters]
+  (when (not= filters (:library-filters @db))
+    (swap! db assoc :library-filters filters)))
+
+(defn clear-library-filters! []
+  (some-> ^js @libraries-grid (.setFilterModel nil)))
 
 (defn dismiss-error! [url]
   (swap! db requests/dismiss url))
@@ -104,10 +125,10 @@
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
 (defn matching-libraries
-  "The `records` of libraries that match the overview's filters."
+  "The `records` of libraries that match the libraries table's filters."
   [db-state records]
-  (if-let [ids (:filtered-library-ids db-state)]
-    (filterv (comp ids :library_id) records)
+  (if-let [{:keys [library-ids]} (:library-filters db-state)]
+    (filterv (comp library-ids :library_id) records)
     records))
 
 (defn likely-cause
@@ -121,7 +142,7 @@
 
 (defn matching-failed-tasks
   "The selected run's failed tasks, without those of libraries that don't match
-  the overview's filters. Tasks that aren't for a library are always included."
+  the libraries table's filters. Tasks that aren't for a library are always included."
   [db-state records]
   (let [hidden (set/difference (into #{} (map :library_id) records)
                                (into #{} (map :library_id) (matching-libraries db-state records)))]
@@ -131,10 +152,12 @@
           (failed-tasks db-state))))
 
 (defn filter-note
-  "Says that the tables below the overview are filtered too. nil if they aren't."
-  [db-state records]
-  (when (:filtered-library-ids db-state)
-    (str "Filtered by the table above: " (count (matching-libraries db-state records)) " of " (count records) " libraries")))
+  "Says how the libraries are filtered, since the filters may be on columns that the
+  selected view doesn't show. nil if they aren't."
+  [db-state views records]
+  (when-let [{:keys [col-ids]} (:library-filters db-state)]
+    (str (count (matching-libraries db-state records)) " of " (count records)
+         " libraries, filtered by " (str/join ", " (map #(columns/column-label views %) col-ids)))))
 
 (defn selected-view
   "The one of `views` whose tab is selected. The first, to begin with."
@@ -157,14 +180,6 @@
       "Library QC couldn't be loaded (see the message above)"
       :else "No library QC for this run")))
 
-(defn details-no-rows-message
-  "For the tables below the overview, which are also empty if nothing matches its
-  filters."
-  [db-state]
-  (if (and (= #{} (:filtered-library-ids db-state)) (seq (library-row-data db-state)))
-    "No libraries match the filters above"
-    (library-no-rows-message db-state)))
-
 (defn failed-tasks-no-rows-message [db-state]
   (cond
     (nil? (:selected-run-id db-state)) "Select a run to see its failed tasks"
@@ -181,85 +196,94 @@
 ;;
 ;; The page is a flex column (.app in style.css): the header and any
 ;; notices take the height they need and .app-body fills the rest. Inside
-;; the body, resizable panels put the runs table on the left, and two tables
-;; of the selected run's libraries on the right: an overview, and a choice of
-;; more detailed views below it. Each panel has its own error boundary, so a
-;; rendering bug in one table leaves the others working.
+;; the body are two tables in a column of resizable panels: the sequencing runs,
+;; and the selected run's libraries, with tabs to choose what's shown about them.
+;; The runs table is short, and can be expanded over the top of the other, which
+;; stays as it is underneath. Each panel has its own error boundary, so a
+;; rendering bug in one table leaves the other working.
 
-(defn- detail-panel
-  "Tabs, and the library table for the selected one. `table-props` are shared
-  with the overview table, whose filters apply here too."
-  [db-state {records :row-data :as table-props}]
-  (let [views (columns/views records)
-        {:keys [id fit?] :as view :or {fit? true}} (selected-view db-state views)]
-    [:div.tabbed-panel
-     [c/tabs {:items views
-              :selected id
-              :on-select select-view!
-              :label "Library details"
-              :note (filter-note db-state records)}]
-     [:div.tabbed-panel-content
-      ;; Keyed, so that each view gets a new table, with its columns sized to
-      ;; fit.
-      ^{:key id}
-      (let [props (assoc table-props
-                         :row-data (matching-libraries db-state records)
-                         :no-rows-message (details-no-rows-message db-state)
-                         :columns (:columns view)
-                         :view-name (name id)
-                         :size-to-fit? fit?)]
-        (if (= id (:id columns/failed-tasks-view))
-          [c/failed-tasks-table (assoc props
-                                       :row-data (matching-failed-tasks db-state records)
-                                       :loading? false
-                                       :no-rows-message (failed-tasks-no-rows-message db-state))]
-          [c/library-table props]))]]))
+(defn- libraries-panel
+  "Tabs, and the table for the selected one. All but the \"Failed Tasks\" tab show
+  different columns of the same table, so that its filters, sorting and scroll
+  position are kept. It's only hidden while \"Failed Tasks\" is selected, for the
+  same reason."
+  [_props]
+  (let [last-records (atom nil)]
+    (fn [{:keys [db-state records]}]
+      ;; While a run is loading, keep the columns that the last one had, so that
+      ;; filters on them aren't lost.
+      (when (seq records) (reset! last-records records))
+      (let [views (columns/views @last-records)
+            {selected :id} (selected-view db-state views)
+            failed-tasks? (= selected (:id columns/failed-tasks-view))
+            {:keys [id columns fit?] :or {fit? true}} (if failed-tasks?
+                                                         (first views)
+                                                         (selected-view db-state views))
+            run-id (:selected-run-id db-state)]
+        [:div.tabbed-panel
+         [c/tabs {:items views
+                  :selected selected
+                  :on-select select-view!
+                  :label "Library details"
+                  :note (when-let [note (filter-note db-state views records)]
+                          [:<> note " " [:button {:type "button" :on-click clear-library-filters!} "Clear filters"]])}]
+         [:div.tabbed-panel-content {:style (when failed-tasks? {:display "none"})}
+          [c/library-table {:row-data records
+                            :run-id run-id
+                            :loading? (library-qc-loading? db-state)
+                            :no-rows-message (library-no-rows-message db-state)
+                            :columns columns
+                            :hidden-columns (columns/other-columns views id)
+                            :view-name (if (= id :overview) "library_qc" (name id))
+                            :size-to-fit? fit?
+                            :on-grid-ready #(reset! libraries-grid %)
+                            :on-filtered libraries-filtered!}]]
+         (when failed-tasks?
+           [:div.tabbed-panel-content
+            [c/failed-tasks-table {:row-data (matching-failed-tasks db-state records)
+                                   :run-id run-id
+                                   :no-rows-message (failed-tasks-no-rows-message db-state)
+                                   :columns (:columns columns/failed-tasks-view)
+                                   :view-name (name selected)}]])]))))
 
 (defn app
   "Root component."
   []
-  (let [db-state @db
-        table-props {:row-data (library-row-data db-state)
-                     :run-id (:selected-run-id db-state)
-                     :loading? (library-qc-loading? db-state)
-                     :no-rows-message (library-no-rows-message db-state)}]
+  (let [db-state @db]
     [:div.app
      [c/header {:title title :app-version app-version}]
      [c/demo-notice (get-in db-state [:demo :message])]
      [c/error-banner {:errors (requests/errors db-state)
                       :on-dismiss dismiss-error!}]
      [:div.app-body
-      [c/panel-group {:orientation "horizontal" :style {:height "100%"}}
+      [c/panel-group {:orientation "vertical" :style {:height "100%"}}
 
        [c/panel {:id "runs"
-                 ;; Fits the run ID and run QC columns; widen it to see the
-                 ;; rest. Keeps its width when the window is
-                 ;; resized.
-                 :defaultSize "485px"
-                 :minSize "250px"
+                 ;; Shows about four runs. Keeps its height when the window
+                 ;; is resized.
+                 :defaultSize "230px"
+                 :minSize "150px"
                  :groupResizeBehavior "preserve-pixel-size"}
-        [c/error-boundary
-         [c/sequencing-runs-table {:row-data (runs-row-data db-state)
-                                   :metric-groups (columns/run-qc-metric-groups (:runs db-state))
-                                   :loading? (requests/loading? db-state {:kind :sequencing-runs})
-                                   :no-rows-message (runs-no-rows-message db-state)
-                                   :on-first-data-rendered restore-run-selection
-                                   :on-selection-changed run-selected}]]]
+        [c/drawer {:expanded? (:runs-expanded? db-state)
+                   :on-toggle expand-runs!}
+         [c/error-boundary
+          [c/sequencing-runs-table {:row-data (runs-row-data db-state)
+                                    :metric-groups (columns/run-qc-metric-groups (:runs db-state))
+                                    :loading? (requests/loading? db-state {:kind :sequencing-runs})
+                                    :no-rows-message (runs-no-rows-message db-state)
+                                    :on-first-data-rendered restore-run-selection
+                                    :on-size-changed show-selected-run
+                                    :on-selection-changed run-selected
+                                    :toolbar [c/expand-button {:expanded? (:runs-expanded? db-state)
+                                                               :on-toggle expand-runs!
+                                                               :label "sequencing runs"}]}]]]]
 
        [c/resize-handle]
 
-       [c/panel {:id "libraries" :minSize "30"}
-        [c/panel-group {:orientation "vertical"}
-         [c/panel {:id "overview" :defaultSize "50" :minSize "10"}
-          [c/error-boundary
-           [c/library-table (assoc table-props
-                                   :columns columns/overview
-                                   :on-filtered libraries-filtered!
-                                   :view-name "library_qc")]]]
-         [c/resize-handle]
-         [c/panel {:id "details" :minSize "10"}
-          [c/error-boundary
-           [detail-panel db-state table-props]]]]]]]]))
+       [c/panel {:id "libraries" :minSize "20"}
+        [c/error-boundary
+         [libraries-panel {:db-state db-state
+                           :records (library-row-data db-state)}]]]]]]))
 
 ;; Startup
 

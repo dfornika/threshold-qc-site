@@ -23,13 +23,13 @@ whether any failed, which is also how it's shown for runs that were collected be
 
 ## Adding or changing a column
 
-Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns in the library overview, and in each of the tabs below it, and the run QC metrics.
+Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns in each tab of the libraries table, and the run QC metrics.
 Library fields that aren't listed there are still shown in the "All Fields" tab, and run QC metrics at the end of the list of sequencing runs, so nothing needs to be changed here when the pipeline adds a metric.
 If the pipeline renames a field, its column will be blank until it's renamed here too.
 
-Each column's `:width` is its minimum. Keep the total for each tab under 1380, so that it fits beside the runs table on a 1900 pixel wide screen without scrolling sideways. There's a test for this.
+Each column's `:width` is its minimum. Columns are widened to fit their headers on one line where there's room. Keep the total for each tab under 1860, so that it fits on a 1900 pixel wide screen without scrolling sideways. There's a test for this.
 
-The tables in the tabs only show the libraries that match the overview's filters.
+The tabs show different columns of the same table, so filters and sorting still apply after changing tabs. The "Failed Tasks" tab has a table of its own, which leaves out the libraries that don't match the filters.
 
 # Development
 

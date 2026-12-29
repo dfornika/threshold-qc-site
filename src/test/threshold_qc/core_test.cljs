@@ -67,19 +67,18 @@
         db-state {:selected-run-id "R1"
                   :library-qc {"R1" records}
                   :runs [{:run_id "R1" :failed_tasks [{:tag "L1"} {:tag "L2"} {:tag "GCF_1.1"}]}]}
-        filtered #(assoc db-state :filtered-library-ids %)]
-    (testing "everything is shown if the overview has no filters"
+        views [{:id :a :columns [{:field "n50" :header "N50"}]}]
+        filtered #(assoc db-state :library-filters {:library-ids % :col-ids ["n50"]})]
+    (testing "everything is shown if there are no filters"
       (is (= records (core/matching-libraries db-state records)))
       (is (= 3 (count (core/matching-failed-tasks db-state records))))
-      (is (nil? (core/filter-note db-state records))))
+      (is (nil? (core/filter-note db-state views records))))
     (testing "only libraries that match, and tasks that aren't for a library"
       (is (= [{:library_id "L2"}] (core/matching-libraries (filtered #{"L2"}) records)))
       (is (= ["L2" "GCF_1.1"] (map :tag (core/matching-failed-tasks (filtered #{"L2"}) records))))
-      (is (= "Filtered by the table above: 1 of 2 libraries" (core/filter-note (filtered #{"L2"}) records))))
+      (is (= "1 of 2 libraries, filtered by N50" (core/filter-note (filtered #{"L2"}) views records))))
     (testing "nothing matches"
-      (is (= [] (core/matching-libraries (filtered #{}) records)))
-      (is (= "No libraries match the filters above" (core/details-no-rows-message (filtered #{}))))
-      (is (= "Select a run to see its libraries" (core/details-no-rows-message {:filtered-library-ids #{}}))))))
+      (is (= [] (core/matching-libraries (filtered #{}) records))))))
 
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]

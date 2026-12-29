@@ -15,15 +15,23 @@
 
 (deftest views-test
   (testing "no field appears twice in a view, since ag-grid would rename the second"
-    (doseq [columns (cons columns/overview (map :columns columns/detail-views))
+    (doseq [columns (map :columns columns/main-views)
             :let [fields (map :field (columns/leaf-columns columns))]]
       (is (apply distinct? fields))))
-  (testing "every view fits beside the runs table on a 1900 pixel wide screen"
-    (doseq [columns (cons columns/overview (map :columns columns/detail-views))]
-      (is (< (transduce (map #(case (:type %) :id 150 (:width % 100))) + (columns/leaf-columns columns)) 1380))))
+  (testing "every view fits on a 1900 pixel wide screen"
+    (doseq [columns (map :columns columns/main-views)]
+      (is (< (transduce (map #(case (:type %) :id 150 (:width % 100))) + (columns/leaf-columns columns)) 1860))))
   (testing "every view starts with the library ID"
-    (doseq [columns (cons columns/overview (map :columns columns/detail-views))]
+    (doseq [columns (map :columns columns/main-views)]
       (is (= "library_id" (:field (first columns)))))))
+
+(deftest other-columns-test
+  (let [views [{:id :a :columns [{:field "x" :header "X"} {:header "G" :columns [{:field "y" :header "Y"}]}]}
+               {:id :b :columns [{:field "x" :header "X"} {:field "z" :header "Z"} {:field "y" :col-id "raw:y" :header "y"}]}
+               {:id :failed-tasks :columns [{:field "tag" :header "Tag"}]}]]
+    (is (= ["raw:y" "z"] (map columns/col-id (columns/other-columns views :a))))
+    (is (= ["y"] (map columns/col-id (columns/other-columns views :b))))
+    (is (= ["X" "G Y" "y" "unknown"] (map #(columns/column-label views %) ["x" "y" "raw:y" "unknown"])))))
 
 (deftest assembly-checks-test
   (testing "the same check from two tools, or written in either of speccheck's ways, is shown once"
