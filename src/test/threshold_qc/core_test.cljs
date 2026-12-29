@@ -5,8 +5,8 @@
             [threshold-qc.loaders :as loaders]))
 
 (deftest runs-row-data-test
-  (let [[with-report without] (core/runs-row-data {:runs [{:run_id "R1" :has_multiqc_report true}
-                                                          {:run_id "R2" :has_multiqc_report false}]})]
+  (let [[with-report without] (core/runs-row-data [{:run_id "R1" :has_multiqc_report true}
+                                                   {:run_id "R2" :has_multiqc_report false}])]
     (is (= "data/multiqc/R1_multiqc.html" (:multiqc_link with-report)))
     (is (nil? (:multiqc_link without)))))
 
@@ -55,7 +55,7 @@
                   :library-qc {"R1" [{:library_id "L1"} {:library_id "L2"}]}}
         select #(assoc db-state :selected-run-id %)]
     (testing "none and unknown aren't the same"
-      (is (= [5 0 nil] (map :num_failed_tasks (core/runs-row-data db-state))))
+      (is (= [5 0 nil] (map :num_failed_tasks (core/runs-row-data (:runs db-state)))))
       (is (= "No failed tasks" (core/failed-tasks-no-rows-message (select "R2"))))
       (is (re-find #"isn't known" (core/failed-tasks-no-rows-message (select "R3")))))
     (testing "only the libraries that tasks failed for are flagged"
@@ -80,6 +80,21 @@
     (testing "nothing matches"
       (is (= [] (core/matching-libraries (filtered #{}) records))))))
 
+(deftest select-run-test
+  (let [selected (-> {:runs-expanded? true}
+                     (core/select-run :illumina "I1"))]
+    (is (= "I1" (:selected-run-id selected)))
+    (is (false? (:runs-expanded? selected)))
+    (testing "deselecting it"
+      (is (nil? (:selected-run-id (core/select-run selected :illumina nil)))))
+    (testing "each platform has its own selected run"
+      (let [nanopore (core/select-platform selected :nanopore)]
+        (is (nil? (:selected-run-id nanopore)))
+        (is (= "N1" (:selected-run-id (core/select-run nanopore :nanopore "N1"))))
+        (is (= "I1" (-> (core/select-run nanopore :nanopore "N1")
+                        (core/select-platform :illumina)
+                        :selected-run-id)))))))
+
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]
     (is (= {:id :b} (core/selected-view {:selected-view :b} views)))
@@ -91,9 +106,9 @@
   (is (re-find #"couldn't be loaded"
                (core/library-no-rows-message {:selected-run-id "R1"
                                               :requests {(loaders/library-qc-url "R1") {:status :error}}})))
-  (is (= "No sequencing runs" (core/runs-no-rows-message {})))
+  (is (= "No Nanopore runs" (core/runs-no-rows-message {} "Nanopore")))
   (is (re-find #"couldn't be loaded"
-               (core/runs-no-rows-message {:requests {loaders/runs-url {:status :error}}}))))
+               (core/runs-no-rows-message {:requests {loaders/runs-url {:status :error}}} "Nanopore"))))
 
 (deftest loaders-validation-test
   (is (loaders/sequencing-runs? [{:run_id "R1"}]))

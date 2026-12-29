@@ -25,6 +25,7 @@
 ;;   :width    minimum width, in pixels. Columns are made wide enough for their header
 ;;             to fit on one line if there's room, so this is only needed for wide
 ;;             values, or to allow a header to wrap more or less on small screens.
+;;   :starts-with?  filter by the start of the value, as for verdicts (:text only)
 ;;   :col-id   identifies the column, if the field alone doesn't
 
 (defn- text [field header doc & {:as opts}]
@@ -50,45 +51,54 @@
 
 ;; Run QC metrics
 
-(def run-qc-metrics
-  "Groups of run QC metrics, in the order they're shown in the runs table.
-  `:metric` is the name used in a run's :checked_metrics. Metrics that aren't
-  listed here are added by `run-qc-metric-groups`."
-  [{:header "Illumina Run QC"
+(def platforms
+  "The sequencing platforms, each of which has a tab in the runs table. `:metrics` are
+  its run QC metrics, in the order they're shown. `:metric` is the name used in a
+  run's :checked_metrics. Metrics that aren't listed here are added by
+  `platform-metrics`."
+  [{:id :illumina
+    :label "Illumina"
     :metrics [{:metric "ErrorRate" :header "Error Rate (%)" :decimals 2 :unit "%"
                :doc "Sequencing error rate, estimated from PhiX"}
               {:metric "PercentPf" :header "Pass Filter (%)" :decimals 2 :unit "%"
                :doc "Percentage of clusters that passed filter"}
               {:metric "PercentGtQ30" :header "Q30 (%)" :decimals 2 :unit "%"
                :doc "Percentage of bases with a quality score over 30"}
-              {:metric "PercentAligned" :header "PhiX (%)" :decimals 2 :unit "%"
+              {:metric "PercentAligned" :header "PhiX Aligned (%)" :decimals 2 :unit "%"
                :doc "Percentage of reads that aligned to PhiX"}
               {:metric "YieldTotal" :header "Yield (Gb)" :decimals 2 :unit " Gb"
-               :doc "Total yield, in gigabases"}]}
-   {:header "Nanopore Run QC"
+               :doc "Total yield, in gigabases"}
+              {:metric "SumSampleFastqFileSizesMb" :header "Fastq Data (MB)" :decimals 0 :unit " MB"
+               :doc "Total size of the fastq files of all samples"}]}
+   {:id :nanopore
+    :label "Nanopore"
     :metrics [{:metric "PercentReadsPassed" :header "Reads Passed (%)" :decimals 2 :unit "%"
                :doc "Percentage of reads that passed basecaller quality filtering"}
               {:metric "NumReadsPassed" :header "Reads Passed" :decimals 0 :unit ""
                :doc "Number of reads that passed basecaller quality filtering"}
               {:metric "ReadN50" :header "Read N50 (bp)" :decimals 0 :unit " bp"
-               :doc "N50 of the reads that passed"}]}
-   {:header "Run QC"
-    :metrics [{:metric "SumSampleFastqFileSizesMb" :header "Fastq (MB)" :decimals 0 :unit " MB"
-               :doc "Total size of the fastq files of all samples"}]}])
+               :doc "N50 of the reads that passed"}]}])
 
-(defn run-qc-metric-groups
-  "`run-qc-metrics`, with any others that are in the data added to the last
-  group."
-  [runs]
-  (let [known (into #{} (comp (mapcat :metrics) (map :metric)) run-qc-metrics)
-        other (->> runs
-                   (mapcat #(get-in % [:run_qc_check :checked_metrics]))
-                   (keep :metric)
-                   (remove known)
-                   distinct
-                   sort
-                   (map (fn [metric] {:metric metric :header metric :unit ""})))]
-    (update-in run-qc-metrics [(dec (count run-qc-metrics)) :metrics] into other)))
+(defn run-platform
+  "The ID of the platform that `run` was sequenced on. The collector records the
+  instrument type of Illumina runs, and \"nanopore\" for all nanopore ones."
+  [{:keys [sequencer_type]}]
+  (if (= "nanopore" sequencer_type) :nanopore :illumina))
+
+(defn platform-metrics
+  "The run QC metrics of `platform`, followed by any others that its `runs` have."
+  [{:keys [metrics]} runs]
+  (let [known (into #{} (map :metric) metrics)
+        ;; A metric may only be expected of the other platform.
+        described (into {} (comp (mapcat :metrics) (map (juxt :metric identity))) platforms)]
+    (->> runs
+         (mapcat #(get-in % [:run_qc_check :checked_metrics]))
+         (keep :metric)
+         (remove known)
+         distinct
+         sort
+         (map (fn [metric] (get described metric {:metric metric :header metric :unit ""})))
+         (into metrics))))
 
 ;; Columns that appear in more than one view
 
@@ -339,6 +349,9 @@
 (def ^:private known-number-fields
   (into #{} (comp (filter #(= :number (:type %))) (map :field)) known-columns))
 
+(def ^:private known-verdict-fields
+  (into #{} (comp (filter #(= :verdict (:type %))) (map :field)) known-columns))
+
 (defn col-id
   "Columns with the same ID in different views are the same column, so they share
   their filter and sorting."
@@ -360,6 +373,7 @@
          :col-id (str "raw:" field)
          :header field
          :width 200
+         :starts-with? (contains? known-verdict-fields field)
          :type (if (or (known-number-fields field)
                        (some #(number? (get % (keyword field))) records))
                  :number
