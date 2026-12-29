@@ -22,7 +22,15 @@
 
 (deftest library-row-data-test
   (let [db-state {:selected-run-id "R1" :library-qc {"R1" [{:library_id "L1"}]}}]
-    (is (= [{:library_id "L1" :any_failed_tasks nil :kraken2_verdict_pct nil}] (core/library-row-data db-state)))
+    (is (= [{:library_id "L1" :any_failed_tasks nil :kraken2_verdict_pct nil :kraken2_or_bracken_top_species nil :expected_taxa nil :assembly_qc_checks nil}]
+           (core/library-row-data db-state)))
+    (testing "expected taxa are shown by ID if the pipeline didn't record their names"
+      (is (= ["Mycobacteriaceae" "1762"]
+             (map :expected_taxa
+                  (core/library-row-data
+                   (assoc-in db-state [:library-qc "R1"]
+                             [{:library_id "L1" :expected_taxids "1762" :expected_taxa_names "Mycobacteriaceae"}
+                              {:library_id "L2" :expected_taxids "1762"}]))))))
     (testing "the percentage behind kraken2's verdict is Bracken's, if there is one"
       (is (= [46.02 43.94 0]
              (map :kraken2_verdict_pct
@@ -119,6 +127,23 @@
     (is (= ["a" "b"] (map :field (:children (c/column-def {:header "G"
                                                           :columns [{:field "a" :type :text}
                                                                     {:field "b" :type :number}]})))))))
+
+(deftest ncbi-genome-url-test
+  (is (= "https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000195955.2/" (c/ncbi-genome-url "GCF_000195955.2")))
+  (is (nil? (c/ncbi-genome-url "in_house_reference")))
+  (is (nil? (c/ncbi-genome-url nil))))
+
+(deftest chips-that-fit-test
+  (let [labels ["Completeness" "Contigs" "N50" "Genome Size"]]
+    (is (= 4 (c/chips-that-fit labels 1000)))
+    (is (= 2 (c/chips-that-fit labels 220)))
+    (testing "there's always at least one"
+      (is (= 1 (c/chips-that-fit labels 30))))))
+
+(deftest likely-cause-test
+  (is (= "Out of memory" (core/likely-cause 137)))
+  (is (nil? (core/likely-cause 1)))
+  (is (nil? (core/likely-cause nil))))
 
 (deftest local-date-test
   (is (= "2026-12-24" (c/local-date "2026-12-24T23:30:00-08:00")))

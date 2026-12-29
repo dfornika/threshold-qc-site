@@ -8,7 +8,8 @@
 
   To show a new metric, add it to one of the `views` below. Until then, it's
   in the \"All Fields\" view, which is built from whatever is in the data."
-  (:require [clojure.set :as set]))
+  (:require [clojure.set :as set]
+            [clojure.string :as str]))
 
 ;; Column constructors. These return plain maps, which
 ;; `threshold-qc.components` turns into ag-grid column definitions:
@@ -16,8 +17,9 @@
 ;;   :field    field of the library QC record
 ;;   :header   column header
 ;;   :doc      header tooltip
-;;   :type     :text, :number, :verdict (coloured), :alert (red unless blank)
-;;             or :id
+;;   :type     :text, :number, :verdict (coloured), :alert (red unless blank),
+;;             :chips (a list of labels), :reference (linked to NCBI if it's an
+;;             assembly accession) or :id
 ;;   :decimals decimal places shown (numbers only)
 ;;   :scale    multiply the value by this for display (numbers only)
 ;;   :width    minimum width, in pixels
@@ -158,25 +160,25 @@
     :label "Species"
     :columns
     [library-id
-     (text "expected_taxids" "Expected Taxa" "NCBI taxonomy IDs that the library was checked against" :width 90)
-     (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 85)
+     (text "expected_taxa" "Expected Taxa" "What the library was checked against. Hover over one for its NCBI taxonomy ID."
+           :width 185
+           :tooltip-field "expected_taxids")
+     (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 80)
      (group "sylph"
             (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 110)
             (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185)
             (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
-     (group "kraken2"
+     (group "kraken2 / Bracken"
             (verdict "kraken2_verdict" "Verdict"
                      "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently.\nIt doesn't depend on which species is most abundant."
                      :width 110)
             (number "kraken2_verdict_pct" "Expected Taxa Reads (%)"
                     "Percentage of the classified reads that are in the expected taxa, which decides the verdict.\nEstimated by Bracken where it can be, otherwise counted by kraken2."
                     :width 110)
-            (text "kraken2_top_taxon" "Top Species"
-                  "Species with the most reads by kraken2's own count, which leaves out reads that several species share.\nWhere Bracken's top species is different, go by that one."
-                  :width 175))
-     (group "Bracken"
-            (text "bracken_top_species" "Top Species" "Most abundant species, after sharing out the reads that kraken2 couldn't assign to one species. Illumina only." :width 175)
-            (number "bracken_top_pct" "Species Reads (%)" "Percentage of the classified reads that are the top species" :width 90))]}
+            (text "kraken2_or_bracken_top_species" "Top Species"
+                  "Most abundant species: Bracken's estimate if there is one, otherwise by kraken2's own count.\nBracken shares out the reads that kraken2 couldn't assign to one species. It's only run for Illumina."
+                  :width 185)
+            (number "bracken_top_pct" "Species Reads (%)" "Percentage of the classified reads that are the top species. Blank without an estimate from Bracken." :width 90))]}
 
    {:id :species-numbers
     :label "Species Details"
@@ -189,6 +191,7 @@
             (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
             (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
      (group "kraken2"
+            (text "kraken2_top_taxon" "Top Species" "Species with the most reads by kraken2's own count, which leaves out reads that several species share" :width 185)
             (number "kraken2_expected_pct" "Expected Taxa Reads (%)" "Percentage of the classified reads that are in the expected taxa" :width 110)
             (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified"))
      (group "Bracken"
@@ -211,12 +214,14 @@
     :label "Alignment"
     :columns
     [library-id
+     {:field "alignment_reference" :header "Reference" :type :reference :width 150
+      :doc "Genome that the reads were aligned to. NCBI assemblies link to their record.\nUsually a representative of the species, not the library's own strain."}
      (number "alignment_mean_depth_x" "Mean Depth (x)" "Mean depth over the reference")
      (number "alignment_median_depth_x" "Median Depth (x)" "Median depth over the reference")
-     (fraction-as-percent "alignment_ref_bases_at_1x_frac" "Covered at 1x (%)" "Percentage of the reference covered at least once")
      (fraction-as-percent "alignment_ref_bases_at_10x_frac" "Covered at 10x (%)" "Percentage of the reference covered at least 10 times")
+     (fraction-as-percent "alignment_ref_bases_at_30x_frac" "Covered at 30x (%)" "Percentage of the reference covered at least 30 times")
+     (fraction-as-percent "alignment_ref_bases_at_50x_frac" "Covered at 50x (%)" "Percentage of the reference covered at least 50 times")
      (fraction-as-percent "alignment_reads_aligned_frac" "Reads Aligned (%)" "Percentage of reads that aligned to the reference")
-     (number "alignment_fold_80_penalty" "Fold-80 Penalty" "How uneven the coverage is: the mean depth, divided by the depth that 80% of the reference reaches.\n1 is perfectly even, and higher is less even. 0 means that over 20% of the reference isn't covered at all.")
      (integer "alignment_median_insert_size_bp" "Insert Size (bp)" "Median insert size. Paired Illumina reads only.")]}
 
    {:id :assembly
@@ -224,7 +229,9 @@
     :columns
     [library-id
      assembly-verdict
-     (text "speccheck_reasons" "Assembly QC Notes" "Why the library didn't pass assembly QC" :width 120)
+     {:field "assembly_qc_checks" :header "Checks Not Passed" :type :chips :width 220
+      :tooltip-field "speccheck_reasons"
+      :doc "Assembly QC checks that the library failed, or got a warning for. Hover over them for the thresholds."}
      (text "assembler" "Assembler" "Assembler used" :width 85)
      (integer "assembly_n_contigs" "Contigs" "Number of contigs" :width 80)
      (megabases "assembly_total_length_bp" "Length (Mb)" "Total assembly length" :width 80)
@@ -236,8 +243,7 @@
      (group "BUSCO"
             (number "assembly_busco_complete_pct" "Complete (%)" "Complete genes, both single-copy and duplicated" :width 90)
             (number "assembly_busco_duplicated_pct" "Duplicated (%)" "Duplicated genes" :width 95)
-            (number "assembly_busco_missing_pct" "Missing (%)" "Missing genes" :width 80)
-            (text "assembly_busco_lineage" "Lineage" "BUSCO lineage used" :width 100))]}])
+            (number "assembly_busco_missing_pct" "Missing (%)" "Missing genes" :width 80))]}])
 
 (def failed-tasks-view
   "Unlike the other views, this has a row for each of the run's :failed_tasks."
@@ -248,7 +254,60 @@
      :doc "Some steps are for something else: e.g. for FETCH_REFERENCE_GENOME, this is the accession of the genome"}
     (text "process" "Step" "The pipeline process that failed" :width 220)
     (integer "exit_status" "Exit Status" "Exit status of the last attempt. 137 usually means that it ran out of memory. Blank if there wasn't one.")
-    (integer "attempts" "Attempts" "Number of times that it was tried")]})
+    (integer "attempts" "Attempts" "Number of times that it was tried" :width 90)
+    (text "likely_cause" "Likely Cause" "Guessed from the exit status. Blank if it could be anything." :width 180)
+    (text "message" "Message" "The last few lines that the step printed. Blank if it printed nothing, or was run with an older version of the pipeline.\nThe full log is in the analysis output directory, in summary/failed_task_logs." :width 500)]})
+
+(def ^:private assembly-check-labels
+  "Labels for the metrics that speccheck checks. The same one can come from more
+  than one tool, or be checked twice under different names."
+  {"Completeness" "Completeness"
+   "Completeness_Specific" "Completeness"
+   "Contamination" "Contamination"
+   "# contigs" "Contigs"
+   "# contigs (>= 0 bp)" "Contigs"
+   "Total_Contigs" "Contigs"
+   "no_of_contigs" "Contigs"
+   "N50" "N50"
+   "N50 (scaffolds)" "N50"
+   "Contig_N50" "N50"
+   "longest" "Longest Contig"
+   "Genome size (bp)" "Genome Size"
+   "Genome_Size" "Genome Size"
+   "Total length" "Genome Size"
+   "Total length (>= 0 bp)" "Genome Size"
+   "GC" "GC"
+   "GC (%)" "GC"
+   "GC_Content" "GC"
+   "Total_Coding_Sequences" "Coding Seqs"
+   "Ns per 100 kbp" "Ns"
+   "Complete" "BUSCO Complete"
+   "Missing" "BUSCO Missing"
+   "species_name" "Species"
+   "speciesName" "Species"
+   "genusName" "Genus"
+   "confidence" "Species Confidence"
+   "number_of_genomes" "Genomes Found"
+   "top_sequence_abundance_percent" "Species Reads"
+   "after_filtering_q30_rate" "Q30"})
+
+(defn assembly-checks
+  "The labels of the checks in speccheck's `reasons`, which look like
+  \"Checkm.Completeness >=91 (qualibact-v1.1); N50 <15000.0\". One that isn't
+  known is shown by its own name. nil if there are none."
+  [reasons]
+  (->> (str/split (or reasons "") #";")
+       (map str/trim)
+       (remove #{"" "none"})
+       (map (fn [reason]
+              (let [check (str/replace reason #"^[A-Za-z]\w*\.(?=\S)" "")
+                    ;; Names can contain spaces and comparisons, so look for the known ones first.
+                    known (filter #(str/starts-with? (str check " ") (str % " ")) (keys assembly-check-labels))]
+                (if (seq known)
+                  (assembly-check-labels (apply max-key count known))
+                  (first (str/split check #" "))))))
+       distinct
+       seq))
 
 (defn leaf-columns
   "The columns in `columns`, including those inside groups."

@@ -152,6 +152,56 @@
     (when-let [href (.-value params)]
       (r/as-element [:a.link-button {:href href :target "_blank" :rel "noopener noreferrer"} text]))))
 
+(defn ncbi-genome-url
+  "The NCBI page for a genome assembly accession, or nil if `reference` isn't one
+  (e.g. if it's the name of a local file)."
+  [reference]
+  (when (and (string? reference) (re-matches #"GC[AF]_\d+(\.\d+)?" reference))
+    (str "https://www.ncbi.nlm.nih.gov/datasets/genome/" reference "/")))
+
+(defn reference-cell-renderer
+  "Shows the name of a reference genome, linked to NCBI if possible."
+  [^js params]
+  (let [reference (.-value params)]
+    (if-let [href (ncbi-genome-url reference)]
+      (r/as-element [:a {:href href :target "_blank" :rel "noopener noreferrer"} reference])
+      reference)))
+
+(defn chips-that-fit
+  "How many of `labels` can be shown as chips in a cell that's `width` pixels wide,
+  leaving room to say how many others there are. At least one."
+  [labels width]
+  (let [available (- width 24) ; the cell's padding
+        chip-widths (map #(+ 17 (* 6.2 (count %))) labels) ; approximate: 11px text, padding and gap
+        fits (count (take-while #(<= % available) (reductions + chip-widths)))]
+    (if (= fits (count labels))
+      fits
+      (max 1 (count (take-while #(<= % (- available 24)) (reductions + chip-widths)))))))
+
+(defn chips-cell-renderer
+  "Shows a comma-separated list as chips: as many as fit, then e.g. \"+2\". The rest
+  are in the cell's tooltip."
+  [^js params]
+  (when-let [value (.-value params)]
+    (let [labels (str/split value #", ")
+          shown (chips-that-fit labels (.getActualWidth (.-column params)))
+          others (- (count labels) shown)]
+      (r/as-element
+       [:span.chips
+        (for [label (take shown labels)]
+          ^{:key label} [:span.chip label])
+        (when (pos? others)
+          [:span.chip-overflow (str "+" others)])]))))
+
+(defn- redraw-chips!
+  "Fit the chips to their columns again after a column has been resized."
+  [^js e]
+  (when (.-finished e)
+    (let [api (.-api e)
+          columns (filter #(= chips-cell-renderer (.-cellRenderer (.getColDef ^js %))) (.getColumns ^js api))]
+      (when (seq columns)
+        (.refreshCells ^js api (clj->js {:columns (map #(.getColId ^js %) columns) :force true}))))))
+
 (defn fixed
   "A valueFormatter showing numbers with `decimals` decimal places. Values
   stay numbers in the row data, so sorting and number filters work on them.
@@ -245,7 +295,8 @@
                    :onFirstDataRendered (fn [^js e]
                                           (fit! e)
                                           (when on-first-data-rendered (on-first-data-rendered e)))
-                   :onGridSizeChanged fit!}
+                   :onGridSizeChanged fit!
+                   :onColumnResized redraw-chips!}
                   opts)]]
          (when export-file-name
            [:div.table-toolbar
@@ -312,6 +363,10 @@
                        :cellClassRules verdict-class-rules}
              :alert {:filter "agTextColumnFilter"
                      :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}}
+             :chips {:filter "agTextColumnFilter"
+                     :cellRenderer chips-cell-renderer}
+             :reference {:filter "agTextColumnFilter"
+                         :cellRenderer reference-cell-renderer}
              :text {:filter "agTextColumnFilter"}))))
 
 ;; Sequencing runs table

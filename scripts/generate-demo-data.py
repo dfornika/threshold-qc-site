@@ -26,7 +26,7 @@ from pathlib import Path
 FIELDS = """
 library_id platform sample_type samplesheet_expected_taxid project_id tags
 dehost_host_pct
-expected_taxids expected_taxids_source
+expected_taxids expected_taxa_names expected_taxids_source
 species_id_method species_verdict species_top_name species_top_pct
 sylph_verdict sylph_matched_taxid
 sylph_top_species_name species_group sylph_top_species_taxid
@@ -44,8 +44,8 @@ assembly_busco_duplicated_pct assembly_busco_missing_pct
 assembly_busco_lineage
 raw_bases clean_bases naive_raw_depth_x naive_clean_depth_x
 naive_target_size_bp naive_target_size_source fastp_duplication_pct
-alignment_mean_depth_x alignment_median_depth_x alignment_ref_bases_at_1x_frac
-alignment_ref_bases_at_10x_frac alignment_fold_80_penalty
+alignment_reference alignment_mean_depth_x alignment_median_depth_x alignment_ref_bases_at_1x_frac
+alignment_ref_bases_at_10x_frac alignment_ref_bases_at_30x_frac alignment_ref_bases_at_50x_frac alignment_fold_80_penalty
 alignment_reads_aligned_frac alignment_median_insert_size_bp
 speccheck_overall_qc speccheck_qualibact_qc speccheck_reasons
 """.split()
@@ -59,6 +59,18 @@ SPECIES = {
     "Neisseria gonorrhoeae": ("485", 2_200_000, 2100, "neisseriales_odb12"),
     "Listeria monocytogenes": ("1639", 2_900_000, 2850, "bacillales_odb12"),
 }
+
+# NCBI's reference genomes. One is a local file, which has no accession.
+REFERENCES = {
+    "Salmonella enterica": "GCF_000006945.2",
+    "Escherichia coli": "GCF_000005845.2",
+    "Klebsiella pneumoniae": "GCF_000240185.1",
+    "Mycobacterium tuberculosis": "GCF_000195955.2",
+    "Neisseria gonorrhoeae": "GCF_013030075.1",
+    "Listeria monocytogenes": "lmono_in_house",
+}
+
+TAXON_NAMES = {taxid: name for name, (taxid, *_) in SPECIES.items()} | {"1762": "Mycobacteriaceae"}
 
 PROJECTS = {
     "salmonella_surveillance": "Salmonella enterica",
@@ -134,6 +146,7 @@ def make_library(library_id, sequencer_type, outcome, rng):
     else:
         record.update({"species_id_method": "sylph", "species_verdict": record["sylph_verdict"], "species_top_name": record["sylph_top_species_name"],
                        "species_top_pct": record["sylph_top_sequence_abundance_pct"]})
+    record["expected_taxa_names"] = TAXON_NAMES.get(record["expected_taxids"])
     return record
 
 
@@ -300,10 +313,13 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
         "assembly_genome_fraction_pct": round(complete * rng.uniform(0.93, 0.98), 3),
         "assembly_quast_genomic_features_complete": genes,
         "assembly_quast_genomic_features_partial": int((num_genes - genes) * 0.3),
+        "alignment_reference": REFERENCES[found],
         "alignment_mean_depth_x": round(mean_depth, 2),
         "alignment_median_depth_x": float(round(mean_depth * 0.98)),
         "alignment_ref_bases_at_1x_frac": round(rng.uniform(0.94, 0.99), 5),
         "alignment_ref_bases_at_10x_frac": round(rng.uniform(0.05, 0.4) if mean_depth < 10 else rng.uniform(0.91, 0.94), 5),
+        "alignment_ref_bases_at_30x_frac": round(max(0, min(0.905, (mean_depth - 15) / 40)) * rng.uniform(0.98, 1), 5),
+        "alignment_ref_bases_at_50x_frac": round(max(0, min(0.88, (mean_depth - 30) / 60)) * rng.uniform(0.97, 1), 5),
         "alignment_fold_80_penalty": round(rng.uniform(1.2, 1.7), 2),
         "alignment_reads_aligned_frac": round(abundance / 100 * rng.uniform(0.95, 0.99), 5),
         "alignment_median_insert_size_bp": None if nanopore else float(rng.randint(250, 420)),
@@ -311,11 +327,11 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
 
     qc, reasons = "PASS", None
     if low_depth:
-        qc, reasons = "FAIL", "Depth below minimum; CheckM completeness below minimum"
+        qc, reasons = "FAIL", "Checkm.Completeness >=91 (qualibact-v1.1); Checkm.# contigs <=500 (qualibact-v1.1); Quast.N50 >=15000 (qualibact-v1.1); Checkm.Genome size (bp) >=4300000 (qualibact-v1.1); N50 <15000.0"
     elif contaminated:
-        qc, reasons = "FAIL", "CheckM contamination above maximum; Sylph number_of_genomes above maximum"
+        qc, reasons = "FAIL", "Checkm.Contamination <=4 (qualibact-v1.1); Sylph.number_of_genomes =1 (qualibact-v1.0)"
     elif rng.random() < 0.08:
-        qc, reasons = "WARN", "CheckM completeness below recommended"
+        qc, reasons = "WARN", "Checkm.Completeness >=99 (qualibact-v1.1)"
     record.update({
         "speccheck_overall_qc": qc,
         "speccheck_qualibact_qc": qc,
@@ -330,15 +346,18 @@ def fail_tasks(library_qc, rng):
     that are missing because of that are removed from `library_qc`.
     """
     failed_tasks = []
-    for process, prefix, exit_status in [("CHECKM2_PREDICT", "assembly_checkm2_", 137), ("RIKER_MULTI", "alignment_", 1)]:
+    for process, prefix, exit_status, message in [
+        ("CHECKM2_PREDICT", "assembly_checkm2_", 137, None),
+        ("RIKER_MULTI", "alignment_", 1, "Reading alignments | error: failed to read BAM record | Caused by: unexpected end of file"),
+    ]:
         for record in library_qc:
             fields = [field for field in FIELDS if field.startswith(prefix)]
             if record[fields[0]] is not None and rng.random() < 0.02:
                 record.update(dict.fromkeys(fields))
-                failed_tasks.append({"process": process, "tag": record["library_id"], "exit_status": exit_status, "attempts": 3})
+                failed_tasks.append({"process": process, "tag": record["library_id"], "exit_status": exit_status, "attempts": 3, "message": message})
     if rng.random() < 0.1:
         # Not for a single library
-        failed_tasks.append({"process": "FETCH_REFERENCE_GENOME", "tag": "GCF_000000000.1", "exit_status": 1, "attempts": 3})
+        failed_tasks.append({"process": "FETCH_REFERENCE_GENOME", "tag": "GCF_000000000.1", "exit_status": 1, "attempts": 3, "message": "Error: no genomes found for GCF_000000000.1"})
     return failed_tasks
 
 

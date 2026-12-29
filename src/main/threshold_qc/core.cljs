@@ -1,5 +1,6 @@
 (ns threshold-qc.core
   (:require [clojure.set :as set]
+            [clojure.string :as str]
             [reagent.dom.client :as rdomc]
             [ag-grid-community :as ag-grid-community]
             [threshold-qc.columns :as columns]
@@ -89,12 +90,17 @@
 
   Each library gets an :any_failed_tasks flag: \"Yes\", or nil if none are known
   to have failed for it. It also gets the :kraken2_verdict_pct that threshold
-  compared with its cutoff: Bracken's estimate if there is one, else kraken2's."
+  compared with its cutoff: Bracken's estimate if there is one, else kraken2's;
+  the top species, in the same way; the names of its :expected_taxa, or their IDs from versions of threshold that
+  didn't record the names; and its :assembly_qc_checks, separated by commas."
   [db-state]
   (let [failed? (into #{} (map :tag) (failed-tasks db-state))]
     (mapv #(assoc %
                   :any_failed_tasks (when (failed? (:library_id %)) "Yes")
-                  :kraken2_verdict_pct (or (:bracken_expected_pct %) (:kraken2_expected_pct %)))
+                  :kraken2_verdict_pct (or (:bracken_expected_pct %) (:kraken2_expected_pct %))
+                  :kraken2_or_bracken_top_species (or (:bracken_top_species %) (:kraken2_top_taxon %))
+                  :expected_taxa (or (:expected_taxa_names %) (:expected_taxids %))
+                  :assembly_qc_checks (some->> (columns/assembly-checks (:speccheck_reasons %)) (str/join ", ")))
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
 (defn matching-libraries
@@ -104,13 +110,25 @@
     (filterv (comp ids :library_id) records)
     records))
 
+(defn likely-cause
+  "What a task's exit status usually means, or nil if it could be anything."
+  [exit-status]
+  (case exit-status
+    (137 247) "Out of memory"
+    (140 143) "Out of time, or cancelled"
+    (126 127) "Software not found"
+    nil))
+
 (defn matching-failed-tasks
   "The selected run's failed tasks, without those of libraries that don't match
   the overview's filters. Tasks that aren't for a library are always included."
   [db-state records]
   (let [hidden (set/difference (into #{} (map :library_id) records)
                                (into #{} (map :library_id) (matching-libraries db-state records)))]
-    (into [] (remove (comp hidden :tag)) (failed-tasks db-state))))
+    (into []
+          (comp (remove (comp hidden :tag))
+                (map #(assoc % :likely_cause (likely-cause (:exit_status %)))))
+          (failed-tasks db-state))))
 
 (defn filter-note
   "Says that the tables below the overview are filtered too. nil if they aren't."
