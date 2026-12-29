@@ -322,15 +322,64 @@
            [:dt {:title doc} (:header leaf)]
            [:dd (or (show-value leaf (get record (keyword field))) [:span.missing "–"])]])]])]])
 
+;; Printing, which is also how to save it as a PDF. The layout is in style.css, under
+;; "@media print".
+
+(defn print-file-name
+  "What browsers suggest calling the PDF: they use the page's title. The run is first, so
+  that files from the same one sort together."
+  [run-id library-id]
+  (str/join "-" (remove nil? [run-id library-id])))
+
+(defn- css-string [text]
+  (str "\"" (str/replace text #"[\"\\\\\n<]" " ") "\""))
+
+(defn- print-details
+  "A line for the top of the first page that says where the printout is from, and a footer
+  for every page. While it's printing, the page's title is `file-name`."
+  [_props]
+  (let [file-name (atom nil)
+        date-element (atom nil)
+        title (atom nil)
+        before-print (fn []
+                       (when-let [^js element @date-element]
+                         (set! (.-textContent element) (c/today-iso-date)))
+                       (when-not @title (reset! title js/document.title))
+                       (set! js/document.title @file-name))
+        after-print (fn []
+                      (when @title (set! js/document.title @title))
+                      (reset! title nil))]
+    (r/create-class
+     {:display-name "PrintDetails"
+      :component-did-mount (fn [_]
+                             (js/window.addEventListener "beforeprint" before-print)
+                             (js/window.addEventListener "afterprint" after-print))
+      :component-will-unmount (fn [_]
+                                (js/window.removeEventListener "beforeprint" before-print)
+                                (js/window.removeEventListener "afterprint" after-print)
+                                (after-print))
+      :reagent-render
+      (fn [{:keys [library-id run site demo-message]}]
+        (let [{:keys [run_id pipeline_version]} run]
+          (reset! file-name (print-file-name run_id library-id))
+          [:div.print-only.print-details
+           [:style (str "@page { @bottom-left { content: "
+                        (css-string (str/join "  ·  " (remove nil? [library-id run_id (when demo-message "DEMO DATA")])))
+                        "; } }")]
+           (when demo-message [:p [:strong demo-message]])
+           [:p (str/join " · " (remove nil? [(when pipeline_version (str "Analyzed with threshold " pipeline_version)) site]))
+            " · Printed " [:span {:ref #(reset! date-element %)}]]]))})))
+
 ;; The dialog
 
 (defn library-view
   "The dialog. `ids` are the libraries that Previous and Next go through, in order.
   `on-step` is called with -1 or 1 to go to one of those. `failed-tasks` are this
-  library's. nil if it isn't known whether any failed."
+  library's. nil if it isn't known whether any failed. `site` is the site's name and
+  version, and `demo-message` is set if it's showing demo data."
   [_props]
   (let [dialog (atom nil)]
-    (fn [{:keys [record records run platform failed-tasks ids filtered? on-step on-close]}]
+    (fn [{:keys [record records run platform failed-tasks ids filtered? site demo-message on-step on-close]}]
       (let [{:keys [library_id project_id sample_type species_verdict speccheck_overall_qc]} record
             index (.indexOf (to-array ids) library_id)
             first? (<= index 0)
@@ -365,7 +414,11 @@
             [:span (inc index) " of " (count ids) (when filtered? " (filtered)")]
             [:button {:type "button" :disabled first? :on-click #(on-step -1) :title "Left arrow key"} "◀ Previous"]
             [:button {:type "button" :disabled last? :on-click #(on-step 1) :title "Right arrow key"} "Next ▶"]
+            [:button {:type "button" :on-click #(js/window.print)
+                      :title "Opens the print window. Choose \"Save as PDF\" as the printer."}
+             "Save as PDF…"]
             [:button {:type "button" :on-click #(.close ^js @dialog) :title "Escape key"} "Close"]]]
+          [print-details {:library-id library_id :run run :site site :demo-message demo-message}]
           [:div.library-view-content {:tab-index 0}
            [:div.library-view-columns
             [:div

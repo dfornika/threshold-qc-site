@@ -183,6 +183,9 @@
   (is (= "2026-12-24" (c/local-date "2026-12-24T23:30:00-08:00")))
   (is (nil? (c/local-date nil))))
 
+(deftest print-file-name-test
+  (is (= "R1-L1" (library-view/print-file-name "R1" "L1"))))
+
 (deftest compared-libraries-test
   (let [library (fn [id sample-type project] {:library_id id :sample_type sample-type :project_id project})
         records [(library "A" "isolate" "p") (library "B" "isolate" "p") (library "C" "isolate" "q") (library "D" "metagenomic" "p")]

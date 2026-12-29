@@ -382,6 +382,8 @@
                                   :failed-tasks (library-failed-tasks db-state library-id)
                                   :ids ids
                                   :filtered? (some? (:library-filters db-state))
+                                  :site (str title " " app-version)
+                                  :demo-message (get-in db-state [:demo :message])
                                   :on-step step-library!
                                   :on-close close-library!}])))
 
