@@ -35,8 +35,10 @@ sylph_top_species_name species_group sylph_top_species_taxid
 sylph_top_accession sylph_top_adjusted_ani_pct
 sylph_top_taxonomic_abundance_pct sylph_top_sequence_abundance_pct
 sylph_n_hits sylph_dbs sylph_classified_pct
+sylph_expected_pct sylph_min_expected_pct
 kraken2_verdict kraken2_expected_pct kraken2_classified_pct kraken2_top_taxon
 kraken2_dbs bracken_expected_pct bracken_top_species bracken_top_pct
+kraken2_min_expected_pct kraken2_min_classified_pct
 species_check_concordance
 assembler assembly_n_contigs assembly_total_length_bp assembly_n50_bp
 assembly_genome_fraction_pct assembly_checkm2_completeness_pct
@@ -49,7 +51,7 @@ naive_target_size_bp naive_target_size_source fastp_duplication_pct
 alignment_reference alignment_mean_depth_x alignment_median_depth_x alignment_ref_bases_at_1x_frac
 alignment_ref_bases_at_10x_frac alignment_ref_bases_at_30x_frac alignment_ref_bases_at_50x_frac alignment_fold_80_penalty
 alignment_reads_aligned_frac alignment_median_insert_size_bp
-speccheck_overall_qc speccheck_qualibact_qc speccheck_reasons
+speccheck_overall_qc speccheck_reasons
 """.split()
 
 # Name: (NCBI taxonomy ID, genome size in bp, number of genes, BUSCO lineage)
@@ -138,6 +140,39 @@ def make_run_id(sequencer_type, date, number, rng):
     return f"{date:%Y%m%d}_{rng.randint(9, 17):02d}30_P2S_00999-{rng.randint(0, 1)}_PAX{flowcell_and_id}"
 
 
+def verdict_for(expected_pct, top_is_expected):
+    """threshold's rule for both sylph and kraken2, with its default cutoff"""
+    if expected_pct >= 70:
+        return "match"
+    return "mixed" if top_is_expected else "mismatch"
+
+
+def concordance(record):
+    sylph, kraken2 = record["sylph_verdict"], record["kraken2_verdict"]
+    calls = [verdict in ("match", "mixed", "mismatch") for verdict in (sylph, kraken2)]
+    if all(calls):
+        return f"agree_{sylph}" if sylph == kraken2 else "disagree"
+    return "sylph_only" if calls[0] else "kraken2_only" if calls[1] else "no_call"
+
+
+def as_earlier_version(record):
+    """
+    Change a library QC record to what earlier versions of threshold would have given:
+    sylph's verdict went by the top species only, there was no "mixed", and neither the
+    cutoffs nor the checks were recorded.
+    """
+    for tool, verdict in [("sylph", "match"), ("kraken2", "mismatch")]:
+        if record[f"{tool}_verdict"] == "mixed":
+            record[f"{tool}_verdict"] = verdict
+            if record["species_id_method"] == tool:
+                record["species_verdict"] = verdict
+    record["species_check_concordance"] = concordance(record)
+    for field in ["sylph_expected_pct", "sylph_min_expected_pct", "kraken2_min_expected_pct", "kraken2_min_classified_pct"]:
+        del record[field]
+    record["speccheck_qualibact_qc"] = record["speccheck_overall_qc"]
+    record["assembly_checks"] = None
+
+
 def make_library(library_id, sequencer_type, outcome, rng):
     """A library QC record, with the species check's result from the tool that decided it."""
     record = make_measurements(library_id, sequencer_type, outcome, rng)
@@ -148,6 +183,7 @@ def make_library(library_id, sequencer_type, outcome, rng):
     else:
         record.update({"species_id_method": "sylph", "species_verdict": record["sylph_verdict"], "species_top_name": record["sylph_top_species_name"],
                        "species_top_pct": record["sylph_top_sequence_abundance_pct"]})
+    record["species_check_concordance"] = concordance(record)
     record["expected_taxa_names"] = TAXON_NAMES.get(record["expected_taxids"])
     return record
 
@@ -180,6 +216,9 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
         "dehost_host_pct": round(host_pct, 4),
         "sylph_dbs": "gtdb.syldb;viral.syldb",
         "kraken2_dbs": "standard",
+        "sylph_min_expected_pct": 70,
+        "kraken2_min_expected_pct": 70,
+        "kraken2_min_classified_pct": 50,
         "raw_bases": raw_bases,
         "clean_bases": clean_bases,
         "fastp_duplication_pct": None if nanopore else round(rng.uniform(1, 15), 4),
@@ -196,7 +235,6 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "sylph_classified_pct": 0,
             "kraken2_verdict": "not_checked",
             "kraken2_classified_pct": round(rng.uniform(0, 20), 2),
-            "species_check_concordance": "no_call",
         })
         return record
 
@@ -216,12 +254,11 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "bracken_expected_pct": round(rng.uniform(97, 99.8), 2),
             "bracken_top_species": "Mycobacterium avium",
             "bracken_top_pct": round(rng.uniform(95, 97), 2),
-            "species_check_concordance": "kraken2_only",
         })
         # Mixed: the top species is an expected one, but most of the reads aren't.
         if rng.random() < 0.25:
             record.update({
-                "kraken2_verdict": "mismatch",
+                "kraken2_verdict": "mixed",
                 "kraken2_expected_pct": 43.94,
                 "kraken2_top_taxon": "Rothia mucilaginosa",
                 "bracken_expected_pct": 46.02,
@@ -238,23 +275,28 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "sylph_n_hits": rng.randint(12, 60),
             "sylph_classified_pct": round(rng.uniform(40, 80), 2),
             "kraken2_verdict": "not_checked",
-            "species_check_concordance": "no_call",
+            "sylph_min_expected_pct": None,
+            "kraken2_min_expected_pct": 1,
+            "kraken2_min_classified_pct": None,
         })
     else:
         abundance = rng.uniform(55, 80) if outcome == "contaminated" else rng.uniform(92, 99)
-        verdict = "mismatch" if outcome == "wrong_species" else "match"
-        expected_pct = rng.uniform(0, 1) if verdict == "mismatch" else min(99.9, abundance + 1)
+        right_species = outcome != "wrong_species"
+        # kraken2 classifies some reads as the expected species even if there's none.
+        expected_pct = min(99.9, abundance + 1) if right_species else rng.uniform(0, 1)
+        sylph_classified = min(99.5, abundance * (rng.uniform(1.1, 1.8) if outcome == "contaminated" else 1.02))
+        sylph_expected = 100 * abundance / sylph_classified if right_species else 0
         record.update({
             "samplesheet_expected_taxid": expected_taxid,
             "expected_taxids": expected_taxid,
             "expected_taxids_source": "sample",
-            "sylph_verdict": verdict,
-            "sylph_matched_taxid": taxid if verdict == "match" else None,
+            "sylph_verdict": verdict_for(sylph_expected, right_species),
+            "sylph_matched_taxid": taxid if right_species else None,
+            "sylph_expected_pct": round(sylph_expected, 2),
             "sylph_n_hits": rng.randint(2, 3) if outcome == "contaminated" else 1,
-            "sylph_classified_pct": round(min(99.5, abundance * 1.2), 2),
-            "kraken2_verdict": "match" if expected_pct >= 70 else "mismatch",
+            "sylph_classified_pct": round(sylph_classified, 2),
+            "kraken2_verdict": verdict_for(expected_pct, right_species),
             "kraken2_expected_pct": round(expected_pct * 0.95, 2),
-            "species_check_concordance": f"agree_{verdict}" if (expected_pct >= 70) == (verdict == "match") else "disagree",
         })
         if not nanopore:
             record["bracken_expected_pct"] = round(expected_pct, 2)
@@ -330,7 +372,6 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
     qc, reasons, checks = check_assembly(record, nanopore)
     record.update({
         "speccheck_overall_qc": qc,
-        "speccheck_qualibact_qc": qc,
         "speccheck_reasons": reasons,
         "assembly_checks": checks,
     })
@@ -340,8 +381,7 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
 def check_assembly(record, nanopore):
     """
     The result, reasons and checks that speccheck would give, by a few made-up rules. Its
-    own reasons are the rule that wasn't met. Those from its comparison with QualiBact,
-    which come last, say what was wrong instead.
+    reasons are the rules that weren't met.
     """
     size, length = record["naive_target_size_bp"], record["assembly_total_length_bp"]
     species = record["sylph_top_species_name"]
@@ -363,7 +403,6 @@ def check_assembly(record, nanopore):
             ("Fastp", "after_filtering_q30_rate", round(0.88 + (length % 100) / 1000, 4), ">=", 0.8, 0.7, "bactscout-a442af6"),
             ("Quast", "# contigs (>= 0 bp)", record["assembly_n_contigs"], "<=", 350, 500, "qualibact-v1.1"),
             ("Quast", "N50", record["assembly_n50_bp"], ">=", 50000, 40000, "qualibact-v1.1"),
-            ("QualiBact", "N50", record["assembly_n50_bp"], ">=", 50000, 40000, "qualibact"),
         ]
     met = {"<=": operator.le, ">=": operator.ge, "=": operator.eq, "regex": lambda value, pattern: re.match(pattern, value) is not None}
 
@@ -373,7 +412,7 @@ def check_assembly(record, nanopore):
         for severity, cutoff in [("WARN", warn), ("FAIL", fail)]:
             if cutoff is not None and not met[symbol](value, cutoff):
                 status = severity
-                reasons[severity].append(f"{metric} <{cutoff:.1f}" if tool == "QualiBact" else f"{tool}.{metric} {symbol}{cutoff} ({source})")
+                reasons[severity].append(f"{tool}.{metric} {symbol}{cutoff} ({source})")
         checks.append({"tool": tool, "metric": metric, "operator": symbol, "source": source, "status": status,
                        "value": value, "warn_cutoff": warn, "fail_cutoff": fail})
     qc = next((severity for severity in ["FAIL", "WARN"] if reasons[severity]), "PASS")
@@ -460,8 +499,9 @@ def generate(output_dir, num_runs, seed, end):
         complete = i > 0
         failed_tasks = fail_tasks(library_qc, failures_rng) if complete else None
         for record in library_qc:
-            # Early versions of threshold didn't record the checks.
-            record["assembly_checks"] = (record.get("assembly_checks") or []) if i >= num_runs // 4 else None
+            record.setdefault("assembly_checks", [])
+            if i < num_runs // 4:
+                as_earlier_version(record)
         write_json(data_dir / "library-qc" / f"{run_id}_library_qc.json", library_qc)
         if complete:
             (data_dir / "multiqc" / f"{run_id}_multiqc.html").write_text(

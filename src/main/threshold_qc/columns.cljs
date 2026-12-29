@@ -113,7 +113,7 @@
 
 (def species-verdict
   (verdict "species_verdict" "Species Check"
-           "Whether the species that was found is one that was expected for the library.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab."
+           "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab."
            :width 110))
 
 (def expected-taxa
@@ -192,12 +192,17 @@
      expected-taxa
      (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 80)
      (group "sylph"
-            (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 110)
+            (verdict "sylph_verdict" "Verdict"
+                     "Whether enough of the reads that sylph identified are in the expected taxa. Earlier versions of the pipeline only went by the top species."
+                     :width 110)
+            (number "sylph_expected_pct" "Expected Taxa Reads (%)"
+                    "Percentage of the reads that sylph identified that are in the expected taxa, which decides the verdict.\nEarlier versions of the pipeline didn't record it."
+                    :width 110)
             (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185)
             (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
      (group "kraken2 / Bracken"
             (verdict "kraken2_verdict" "Verdict"
-                     "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently.\nIt doesn't depend on which species is most abundant."
+                     "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently."
                      :width 110)
             (number "kraken2_verdict_pct" "Expected Taxa Reads (%)"
                     "Percentage of the classified reads that are in the expected taxa, which decides the verdict.\nEstimated by Bracken where it can be, otherwise counted by kraken2."

@@ -104,34 +104,41 @@
          (case expected_taxids_source "sample" " (set for this library)" "project" " (set for its project)" ""))
     "Nothing in particular"))
 
+(defn- expected-bar
+  "A bar of shares of all reads, although the verdicts go by shares of the ones that the
+  tool identified (`classified` percent): the cutoff is drawn where it would be."
+  [{:keys [title label pct classified cutoff verdict other unknown note]}]
+  (let [of-all #(/ (* % classified) 100)]
+    [share-bar {:title title
+                :note note
+                :cutoff (some-> cutoff of-all)
+                :parts [[label (of-all pct) "share-main"]
+                        [other (of-all (- 100 pct)) (if (= "mismatch" verdict) "share-unexpected" "share-other")]
+                        [unknown (- 100 classified) "share-unknown"]]}]))
+
 (defn- sylph-bar [{:keys [sylph_top_species_name sylph_top_sequence_abundance_pct sylph_classified_pct sylph_verdict] :as record}]
   (when (and sylph_top_sequence_abundance_pct sylph_classified_pct)
-    (let [other (max 0 (- sylph_classified_pct sylph_top_sequence_abundance_pct))]
-      [share-bar {:title "sylph: all reads"
-                  :note (explain/sylph-match-rule record)
-                  :parts [[(or sylph_top_species_name "Top genome") sylph_top_sequence_abundance_pct
-                           (if (= "mismatch" sylph_verdict) "share-unexpected" "share-main")]
-                          ["Other genomes" other "share-other"]
-                          ["Not identified" (max 0 (- 100 sylph_top_sequence_abundance_pct other)) "share-unknown"]]}])))
+    (if-let [{:keys [pct cutoff]} (explain/sylph-expected record)]
+      [expected-bar {:title "sylph: all reads" :label "Expected taxa" :pct pct :classified sylph_classified_pct
+                     :cutoff cutoff :verdict sylph_verdict :other "Other genomes" :unknown "Not identified"}]
+      (let [other (max 0 (- sylph_classified_pct sylph_top_sequence_abundance_pct))]
+        [share-bar {:title "sylph: all reads"
+                    :note (explain/sylph-match-rule record)
+                    :parts [[(or sylph_top_species_name "Top genome") sylph_top_sequence_abundance_pct
+                             (if (= "mismatch" sylph_verdict) "share-unexpected" "share-main")]
+                            ["Other genomes" other "share-other"]
+                            ["Not identified" (max 0 (- 100 sylph_top_sequence_abundance_pct other)) "share-unknown"]]}]))))
 
-(defn- kraken2-bar
-  "Shares of all reads, like the bar for sylph, although kraken2's verdict goes by shares
-  of the classified ones: its cutoff is drawn where it would be."
-  [{:keys [kraken2_verdict kraken2_classified_pct bracken_top_species bracken_top_pct] :as record}]
+(defn- kraken2-bar [{:keys [kraken2_verdict kraken2_classified_pct bracken_top_species bracken_top_pct] :as record}]
   (when kraken2_classified_pct
-    (let [{:keys [pct cutoff]} (explain/kraken2-expected record)
-          of-all #(/ (* % kraken2_classified_pct) 100)
+    (let [{:keys [pct cutoff estimated?]} (explain/kraken2-expected record)
           [label share] (cond
                           pct ["Expected taxa" pct]
                           (and bracken_top_species bracken_top_pct) [bracken_top_species bracken_top_pct])]
       (when share
-        [share-bar {:title (if (or bracken_top_pct (:estimated? (explain/kraken2-expected record)))
-                             "kraken2 and Bracken: all reads"
-                             "kraken2: all reads")
-                    :cutoff (some-> cutoff of-all)
-                    :parts [[label (of-all share) "share-main"]
-                            ["Other taxa" (of-all (- 100 share)) (if (= "mismatch" kraken2_verdict) "share-unexpected" "share-other")]
-                            ["Not classified" (- 100 kraken2_classified_pct) "share-unknown"]]}]))))
+        [expected-bar {:title (if (or bracken_top_pct estimated?) "kraken2 and Bracken: all reads" "kraken2: all reads")
+                       :label label :pct share :classified kraken2_classified_pct
+                       :cutoff cutoff :verdict kraken2_verdict :other "Other taxa" :unknown "Not classified"}]))))
 
 (defn- species-section [{:keys [species_verdict species_id_method] :as record}]
   [section "Species Check" (or species_verdict "not recorded")

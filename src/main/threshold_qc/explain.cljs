@@ -280,7 +280,7 @@
       (nil? assembly_n_contigs)
       "Not done: there are no results from an assembly to check."
 
-      (not (contains? #{"match" "not_checked"} species_verdict))
+      (not (contains? #{"match" "mixed" "not_checked"} species_verdict))
       "Not done: the thresholds depend on the species, and the species check didn't confirm it."
 
       :else
@@ -289,7 +289,7 @@
 ;; Species check
 
 (def kraken2-defaults
-  "threshold's default cutoffs. A library's record doesn't have the ones that were used."
+  "threshold's default cutoffs, for analyses that didn't record the ones that were used."
   {:min-expected-pct 70
    :min-metagenomic-pct 1
    :min-classified-pct 50})
@@ -299,40 +299,70 @@
 
 (defn kraken2-expected
   "The share of the classified reads that are in the expected taxa, which kraken2's verdict
-  is based on: its :pct, the :cutoff (nil if the verdict shows that it wasn't the default
-  one), and whether it was :estimated by Bracken. nil if there's none."
-  [{:keys [bracken_expected_pct kraken2_expected_pct kraken2_verdict sample_type]}]
+  is based on: its :pct, the :cutoff, whether that was :recorded? or is the default (nil if
+  the verdict shows that it wasn't), and whether the share was :estimated? by Bracken. nil
+  if there's none."
+  [{:keys [bracken_expected_pct kraken2_expected_pct kraken2_verdict kraken2_min_expected_pct sample_type]}]
   (when-let [pct (or bracken_expected_pct kraken2_expected_pct)]
-    (let [cutoff (kraken2-defaults (if (= "metagenomic" sample_type) :min-metagenomic-pct :min-expected-pct))]
+    (let [default (kraken2-defaults (if (= "metagenomic" sample_type) :min-metagenomic-pct :min-expected-pct))]
       {:pct pct
        :estimated? (some? bracken_expected_pct)
-       :cutoff (when (case kraken2_verdict
-                       "match" (>= pct cutoff)
-                       "mismatch" (< pct cutoff)
-                       false)
-                 cutoff)})))
+       :recorded? (some? kraken2_min_expected_pct)
+       :cutoff (or kraken2_min_expected_pct
+                   (when (case kraken2_verdict
+                           "match" (>= pct default)
+                           "mismatch" (< pct default)
+                           false)
+                     default))})))
+
+(defn sylph-expected
+  "The same for sylph: the :pct of the reads that it identified that are in the expected
+  taxa, and the :cutoff. nil for metagenomic samples, which don't have one, and analyses
+  from before sylph's verdict had one."
+  [{:keys [sylph_expected_pct sylph_min_expected_pct]}]
+  (when (and sylph_expected_pct sylph_min_expected_pct)
+    {:pct sylph_expected_pct
+     :cutoff sylph_min_expected_pct}))
+
+(defn- share-explanation
+  "Why a share of the reads gave a `verdict`. `share` says what it is, and `top-species` is
+  the name of the most abundant one."
+  [verdict share cutoff top-species]
+  (str share ". A match needs at least " (format-cutoff cutoff 2) "%."
+       (when-let [top (when top-species (str " The most abundant species is " top-species))]
+         (case verdict
+           "match" (str top ".")
+           "mixed" (str top ", which was expected, so it's likely the right species mixed with something else.")
+           "mismatch" (str top ", which wasn't expected.")
+           nil))))
 
 (defn- sylph-explanation
-  [{:keys [sylph_verdict sylph_top_species_name sylph_top_sequence_abundance_pct sample_type]}]
+  [{:keys [sylph_verdict sylph_top_species_name sylph_top_sequence_abundance_pct sample_type] :as record}]
   (let [found (str (or sylph_top_species_name "the top genome")
                    (when sylph_top_sequence_abundance_pct (str " (" (percent sylph_top_sequence_abundance_pct) " of reads)")))
-        metagenomic? (= "metagenomic" sample_type)]
-    (case sylph_verdict
-      "match" (if metagenomic?
-                "sylph found an expected species. For metagenomic samples, it doesn't have to be the most abundant one."
-                (str "The most abundant species that sylph found is " found ", which was expected."))
-      "mismatch" (if metagenomic?
-                   "sylph didn't find any of the expected species."
-                   (str "The most abundant species that sylph found is " found ", which wasn't expected."))
-      "no_hit" "sylph didn't find any genome. That's usual for a blank, and can also mean that there were too few reads, or that the species isn't in the database."
-      "unresolved" "The top genome that sylph found isn't in the pipeline's list of genomes, so its species isn't known."
-      nil)))
+        metagenomic? (= "metagenomic" sample_type)
+        {:keys [pct cutoff]} (sylph-expected record)]
+    (cond
+      (and pct (#{"match" "mixed" "mismatch"} sylph_verdict))
+      (share-explanation sylph_verdict (str (percent pct) " of the reads that sylph identified are in the expected taxa") cutoff sylph_top_species_name)
+
+      :else
+      (case sylph_verdict
+        "match" (if metagenomic?
+                  "sylph found an expected species. For metagenomic samples, it doesn't have to be the most abundant one."
+                  (str "The most abundant species that sylph found is " found ", which was expected."))
+        "mismatch" (if metagenomic?
+                     "sylph didn't find any of the expected species."
+                     (str "The most abundant species that sylph found is " found ", which wasn't expected."))
+        "no_hit" "sylph didn't find any genome. That's usual for a blank, and can also mean that there were too few reads, or that the species isn't in the database."
+        "unresolved" "The top genome that sylph found isn't in the pipeline's list of genomes, so its species isn't known."
+        nil))))
 
 (defn sylph-match-rule
-  "What sylph's result has to be for a match, in words, since there's no cutoff to show.
-  nil if the result wasn't a match or a mismatch."
-  [{:keys [sylph_verdict sample_type assembly_checks]}]
-  (when (#{"match" "mismatch"} sylph_verdict)
+  "What sylph's result has to be for a match, in words, if there's no cutoff to show. nil
+  if there is, or the result wasn't a match or a mismatch."
+  [{:keys [sylph_verdict sample_type assembly_checks] :as record}]
+  (when (and (#{"match" "mismatch"} sylph_verdict) (nil? (sylph-expected record)))
     (str "Needed for a match: "
          (if (= "metagenomic" sample_type)
            "any expected species, at any percentage."
@@ -341,21 +371,31 @@
            " The percentage is checked separately, under Assembly QC (Species Reads)."))))
 
 (defn- kraken2-explanation
-  [{:keys [kraken2_verdict kraken2_classified_pct] :as record}]
-  (let [{:keys [pct cutoff estimated?]} (kraken2-expected record)
+  [{:keys [kraken2_verdict kraken2_classified_pct kraken2_min_classified_pct bracken_top_species kraken2_top_taxon sample_type] :as record}]
+  (let [{:keys [pct cutoff estimated? recorded?]} (kraken2-expected record)
         share (when pct
                 (str (percent pct) " of the classified reads are in the expected taxa"
                      (when estimated? ", by Bracken's estimate")))
         rule (when cutoff (str "at least " cutoff "% by default"))]
-    (case kraken2_verdict
-      "match" (str share (if rule (str ". A match needs " rule ".") ", which was enough for a match."))
-      "mismatch" (str share (if rule (str ". A match needs " rule ".") ", which wasn't enough for a match.")
-                      " It doesn't matter which species is the most abundant.")
-      "low_classified" (str "kraken2 could only classify " (if kraken2_classified_pct (percent kraken2_classified_pct) "a few")
-                            " of the reads, which is too few to say. It needs at least "
-                            (:min-classified-pct kraken2-defaults) "%, unless the pipeline was set up differently.")
-      "no_hit" "kraken2 didn't classify any reads."
-      nil)))
+    (cond
+      (and recorded? (#{"match" "mixed" "mismatch"} kraken2_verdict))
+      (str (share-explanation kraken2_verdict share cutoff (when (not= "metagenomic" sample_type)
+                                                             (if estimated? bracken_top_species kraken2_top_taxon)))
+           (when (and (= "mixed" kraken2_verdict) (not estimated?))
+             " It could also be pure: without Bracken, reads that several species share don't count."))
+
+      :else
+      (case kraken2_verdict
+        "match" (str share (if rule (str ". A match needs " rule ".") ", which was enough for a match."))
+        "mismatch" (str share (if rule (str ". A match needs " rule ".") ", which wasn't enough for a match.")
+                        " It doesn't matter which species is the most abundant.")
+        "low_classified" (str "kraken2 could only classify " (if kraken2_classified_pct (percent kraken2_classified_pct) "a few")
+                              " of the reads, which is too few to say. It needs at least "
+                              (if kraken2_min_classified_pct
+                                (str kraken2_min_classified_pct "%.")
+                                (str (:min-classified-pct kraken2-defaults) "%, unless the pipeline was set up differently.")))
+        "no_hit" "kraken2 didn't classify any reads."
+        nil))))
 
 (defn species-check
   "How the species check's result was decided, in words."
@@ -373,9 +413,9 @@
                             (kraken2-explanation record)
                             (sylph-explanation record))
                           "The reason for this result isn't known to this site."))
-              (when (and (#{"match" "mismatch"} species_verdict) (#{"match" "mismatch"} other-verdict)
+              (when (and (#{"match" "mixed" "mismatch"} species_verdict) (#{"match" "mixed" "mismatch"} other-verdict)
                          (not= species_verdict other-verdict))
-                (str other-tool " disagrees: by its result, it's a " other-verdict "."))]))))
+                (str other-tool " disagrees: by its result, it's " (when (not= "mixed" other-verdict) "a ") other-verdict "."))]))))
 
 ;; Run QC
 

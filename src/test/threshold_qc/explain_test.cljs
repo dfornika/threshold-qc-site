@@ -92,6 +92,12 @@
     (testing "the default cutoff isn't given if it can't be the one that was used"
       (is (nil? (:cutoff (explain/kraken2-expected (assoc kraken2 :bracken_expected_pct 80)))))
       (is (nil? (re-find #"70" (explain/species-check (assoc kraken2 :bracken_expected_pct 80))))))
+    (testing "with the cutoffs that were recorded"
+      (let [recorded (assoc kraken2 :kraken2_min_expected_pct 60 :kraken2_min_classified_pct 50 :bracken_top_species "Mycobacterium avium")]
+        (is (= "46.02% of the classified reads are in the expected taxa, by Bracken's estimate. A match needs at least 60%. The most abundant species is Mycobacterium avium, which was expected, so it's likely the right species mixed with something else."
+               (explain/species-check (assoc recorded :species_verdict "mixed" :kraken2_verdict "mixed"))))
+        (is (re-find #"without Bracken" (explain/species-check (-> recorded (assoc :species_verdict "mixed" :kraken2_verdict "mixed") (dissoc :bracken_expected_pct)))))
+        (is (re-find #"which wasn't expected\.$" (explain/species-check recorded)))))
     (testing "the other tool disagrees"
       (is (re-find #"sylph disagrees: by its result, it's a match" (explain/species-check (assoc kraken2 :sylph_verdict "match"))))))
   (testing "not done"
@@ -115,4 +121,11 @@
   (is (re-find #"any expected species, .* under Assembly QC"
                (explain/sylph-match-rule {:sylph_verdict "match" :sample_type "metagenomic"
                                           :assembly_checks [{:tool "Sylph" :metric "top_sequence_abundance_percent"}]})))
-  (is (nil? (explain/sylph-match-rule {:sylph_verdict "not_checked"}))))
+  (is (nil? (explain/sylph-match-rule {:sylph_verdict "not_checked"})))
+  (testing "not when there was a cutoff"
+    (let [record {:species_id_method "sylph" :species_verdict "mixed" :sylph_verdict "mixed" :kraken2_verdict "match" :expected_taxids "573"
+                  :sylph_expected_pct 62.5 :sylph_min_expected_pct 70 :sylph_top_species_name "Klebsiella pneumoniae"}]
+      (is (nil? (explain/sylph-match-rule (assoc record :sylph_verdict "match"))))
+      (is (= {:pct 62.5 :cutoff 70} (explain/sylph-expected record)))
+      (is (re-find #"^62.5\d*% of the reads that sylph identified .* at least 70%\. .* mixed with something else\. kraken2 disagrees: by its result, it's a match\.$"
+                   (explain/species-check record))))))

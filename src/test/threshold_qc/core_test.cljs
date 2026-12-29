@@ -135,7 +135,7 @@
                              :when (pred #js {:value value})]
                          class)))]
     (is (= #{"qc-pass"} (classes "PASS") (classes "match")))
-    (is (= #{"qc-warn"} (classes "WARN")))
+    (is (= #{"qc-warn"} (classes "WARN") (classes "mixed")))
     (is (= #{"qc-fail"} (classes "FAIL") (classes "mismatch")))
     (is (= #{"qc-undetermined"} (classes "no_hit") (classes "something_new")))
     (is (= #{} (classes nil)))))
@@ -151,8 +151,8 @@
       (is (= "" (valueFormatter #js {:value nil})))))
   (testing "groups"
     (is (= ["a" "b"] (map :field (:children (c/column-def {:header "G"
-                                                          :columns [{:field "a" :type :text}
-                                                                    {:field "b" :type :number}]})))))))
+                                                           :columns [{:field "a" :type :text}
+                                                                     {:field "b" :type :number}]})))))))
 
 (deftest ncbi-genome-url-test
   (is (= "https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_000195955.2/" (c/ncbi-genome-url "GCF_000195955.2")))
