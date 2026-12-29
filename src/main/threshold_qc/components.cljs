@@ -195,6 +195,15 @@
         pad #(.padStart (str %) 2 "0")]
     (str (.getFullYear d) "-" (pad (inc (.getMonth d))) "-" (pad (.getDate d)))))
 
+(defn- width-beside-scrollbar
+  "The width of the grid inside element `el` that its vertical scrollbar doesn't
+  cover. ag-grid draws the scrollbar on top of the rows, and doesn't allow for
+  it when fitting columns, so it would hide part of the last one."
+  [^js el]
+  (let [width-of (fn [selector]
+                   (if-let [^js child (.querySelector el selector)] (.-clientWidth child) 0))]
+    (- (width-of ".ag-root-wrapper") (width-of ".ag-body-vertical-scroll"))))
+
 (defn- table
   "An ag-grid table that fills its container, with an Export CSV button
   below it when `export-file-name` is given. `opts` is merged over the
@@ -206,6 +215,7 @@
   `size-to-fit?` is false."
   [_props _opts]
   (let [grid-api (atom nil)
+        container (atom nil)
         ;; ag-grid doesn't redraw a no-rows overlay that's already showing
         ;; when overlayNoRowsTemplate changes, so the message would go stale
         ;; (e.g. after a run is deselected). This overlay component reads
@@ -216,15 +226,19 @@
           :or {size-to-fit? true}}
          opts]
       (reset! message (or no-rows-message "No rows"))
-      (let [fit! (fn [^js e] (when size-to-fit? (.sizeColumnsToFit (.-api e))))]
+      (let [fit! (fn [^js e] (when (and size-to-fit? @container)
+                             (.sizeColumnsToFit (.-api e) (width-beside-scrollbar @container))))]
         [:div.table-panel
-         [:div.ag-theme-balham.table-grid
+         [:div.ag-theme-balham.table-grid {:ref #(reset! container %)}
           [ag-grid-react
            (merge {:loading (boolean loading?)
                    :noRowsOverlayComponent no-rows-overlay
                    :defaultColDef default-col-def
                    :theme "legacy"
                    :pagination false
+                   ;; So that there's always a scrollbar for `width-beside-scrollbar`
+                   ;; to measure, even before there are any rows.
+                   :alwaysShowVerticalScroll true
                    :enableCellTextSelection true
                    :enableBrowserTooltips true
                    :onGridReady (fn [^js e] (reset! grid-api (.-api e)))
@@ -269,7 +283,7 @@
   "Turn a column (or group of columns) from `threshold-qc.columns` into an
   ag-grid column definition."
   [{:keys [field header doc type decimals scale width columns tooltip-field]
-    :or {width 105}}]
+    :or {width 100}}]
   (if columns
     {:headerName header
      :children (map column-def columns)}
@@ -284,8 +298,8 @@
             :autoHeaderHeight true
             :tooltipField (or tooltip-field field)}
            (case type
-             :id {:width 170
-                  :minWidth 170
+             :id {:width 150
+                  :minWidth 150
                   :pinned "left"
                   :filter "agTextColumnFilter"
                   :cellRenderer (id-cell-renderer)}
@@ -345,7 +359,7 @@
   (into
     [{:field "run_id"
       :headerName "Run ID"
-      :width 345
+      :width 330
       :filter "agTextColumnFilter"
       :cellRenderer (id-cell-renderer :copy-button? true)
       :comparator run-id/compare-run-ids
@@ -353,7 +367,8 @@
      {:field "run_qc_check.overall_qc_pass_fail"
       :headerName "Run QC"
       :headerTooltip "Overall result of the run-level QC check"
-      :width 100
+      :width 85
+      :minWidth 85
       :filter "agTextColumnFilter"
       :cellClassRules verdict-class-rules
       :tooltipValueGetter (fn [^js params]
@@ -415,15 +430,29 @@
 
 ;; Library tables
 
+(defn- filtered-library-ids
+  "The set of IDs of the libraries that match the grid's filters, or nil if it has none."
+  [^js api]
+  (when (.isAnyFilterPresent api)
+    (let [ids (volatile! (transient #{}))]
+      (.forEachNodeAfterFilter api (fn [^js node] (vswap! ids conj! (.-id node))))
+      (persistent! @ids))))
+
 (defn library-table
   "A table with a row for each library in the selected run. `columns` are from
   `threshold-qc.columns`, and `view-name` is used to name the exported file.
-  Also takes :loading?, :no-rows-message and :size-to-fit? (see `table`)."
-  [{:keys [row-data run-id columns view-name] :as props}]
+  Also takes :loading?, :no-rows-message and :size-to-fit? (see `table`).
+
+  `on-filtered`, if given, is called with the set of library IDs that match the
+  table's filters, or nil if it has none, whenever that may have changed."
+  [{:keys [row-data run-id columns view-name on-filtered] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
-   {:columnDefs (map column-def columns)
-    :rowData row-data
-    :getRowId (fn [^js params] (.. params -data -library_id))}])
+   (cond-> {:columnDefs (map column-def columns)
+            :rowData row-data
+            :getRowId (fn [^js params] (.. params -data -library_id))}
+     ;; Also covers a different run being selected: the filters stay, but match
+     ;; other libraries.
+     on-filtered (assoc :onModelUpdated (fn [^js e] (on-filtered (filtered-library-ids (.-api e))))))])
 
 (defn failed-tasks-table
   "A table with a row for each pipeline task that failed in the selected run.
@@ -434,12 +463,15 @@
     :rowData row-data}])
 
 (defn tabs
-  "A row of tabs. `items` are maps with an :id and a :label."
-  [{:keys [items selected on-select label]}]
+  "A row of tabs, with a `note` after them if there is one. `items` are maps with
+  an :id and a :label."
+  [{:keys [items selected on-select label note]}]
   [:div.tabs {:role "group" :aria-label label}
    (for [{:keys [id label]} items]
      ^{:key id}
      [:button.tab {:type "button"
                    :aria-pressed (= id selected)
                    :on-click #(on-select id)}
-      label])])
+      label])
+   (when note
+     [:span.tabs-note {:role "status"} note])])

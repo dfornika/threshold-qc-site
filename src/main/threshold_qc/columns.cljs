@@ -31,11 +31,11 @@
 (defn- verdict [field header doc & {:as opts}]
   (merge {:field field :header header :doc doc :type :verdict} opts))
 
-(defn- megabases [field header doc]
-  (number field header doc :scale 1e-6))
+(defn- megabases [field header doc & {:as opts}]
+  (number field header doc (merge {:scale 1e-6} opts)))
 
-(defn- integer [field header doc]
-  (number field header doc :decimals 0))
+(defn- integer [field header doc & {:as opts}]
+  (number field header doc (merge {:decimals 0} opts)))
 
 (defn- fraction-as-percent [field header doc]
   (number field header doc :scale 100))
@@ -91,7 +91,7 @@
   {:field "library_id" :header "Library ID" :type :id})
 
 (def project-id
-  (text "project_id" "Project ID" "Project ID, from the samplesheet" :width 150))
+  (text "project_id" "Project ID" "Project ID, from the samplesheet" :width 185))
 
 ;; threshold chooses which tool decides the species of each library, sylph or
 ;; kraken2, so these can come from either.
@@ -99,19 +99,25 @@
 (def species-verdict
   (verdict "species_verdict" "Species Check"
            "Whether the species that was found is one that was expected for the library.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab below."
-           :width 130))
+           :width 110))
 
 (def top-species
-  (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 200))
+  (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 185))
 
 (def top-species-reads
-  (number "species_top_pct" "Species Reads (%)" "Percentage of all reads that are the top species"))
+  (number "species_top_pct" "Species Reads (%)" "Percentage of all reads that are the top species" :width 90))
+
+(def assembly-verdict
+  (verdict "speccheck_overall_qc" "Assembly QC"
+           "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check."
+           :width 95
+           :tooltip-field "speccheck_reasons"))
 
 (def host-reads
-  (number "dehost_host_pct" "Host Reads (%)" "Percentage of reads that were removed as host"))
+  (number "dehost_host_pct" "Host Reads (%)" "Percentage of reads that were removed as host" :width 85))
 
 (def any-failed-tasks
-  {:field "any_failed_tasks" :header "Failed Tasks" :type :alert
+  {:field "any_failed_tasks" :header "Failed Tasks" :type :alert :width 80
    :doc "Whether any pipeline steps failed for the library, so their results are missing.\nThey're listed in the \"Failed Tasks\" tab below, with any that aren't for a single library."})
 
 (def clean-bases
@@ -119,9 +125,13 @@
 
 (def clean-depth
   (number "naive_clean_depth_x" "Est. Depth (x)"
-          "Clean bases / target genome size. Blank if the size isn't known.\nCounts all clean reads, including any from contaminants."))
+          "Clean bases / target genome size. Blank if the size isn't known.\nCounts all clean reads, including any from contaminants."
+          :width 85))
 
 ;; Views
+;;
+;; Each view should fit beside the runs table on a 1900 pixel wide screen without
+;; scrolling sideways, so keep the total of its columns' widths under 1380.
 
 (def overview
   "The columns that answer the main questions about each library: is it the
@@ -132,18 +142,15 @@
   be shown along with the species check."
   [library-id
    project-id
-   (text "sample_type" "Sample Type" "Sample type, from the samplesheet")
+   (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 120)
    species-verdict
-   (verdict "speccheck_overall_qc" "Assembly QC"
-            "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check."
-            :tooltip-field "speccheck_reasons")
-   any-failed-tasks
    top-species
    top-species-reads
+   assembly-verdict
+   any-failed-tasks
    host-reads
    clean-bases
-   clean-depth
-   (text "speccheck_reasons" "Assembly QC Notes" "Why the library didn't pass assembly QC" :width 300)])
+   clean-depth])
 
 (def detail-views
   "Views offered as tabs, in order. The \"All Fields\" view is added by `views`."
@@ -151,31 +158,34 @@
     :label "Species"
     :columns
     [library-id
-     (group "Expected"
-            (text "expected_taxids" "Expected Taxa" "NCBI taxonomy IDs that the library was checked against")
-            (text "expected_taxids_source" "Source" "Whether the expected taxa were set for the sample, or for its project"))
-     (group "Result"
-            species-verdict
-            (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type")
-            top-species
-            top-species-reads)
+     (text "expected_taxids" "Expected Taxa" "NCBI taxonomy IDs that the library was checked against" :width 90)
+     (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 85)
      (group "sylph"
-            (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 130)
-            (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 200)
-            (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species")
-            (number "sylph_top_adjusted_ani_pct" "ANI (%)" "Average nucleotide identity to the top genome")
+            (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 110)
+            (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185)
+            (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
+     (group "kraken2"
+            (verdict "kraken2_verdict" "Verdict" "Whether kraken2 found the expected taxa" :width 110)
+            (text "kraken2_top_taxon" "Top Taxon" "Most abundant taxon" :width 185))
+     (group "Bracken"
+            (text "bracken_top_species" "Top Species" "Most abundant species. Illumina only." :width 185))]}
+
+   {:id :species-numbers
+    :label "Species Details"
+    :columns
+    [library-id
+     (text "expected_taxids_source" "Expected Taxa Source" "Whether the expected taxa were set for the sample, or for its project" :width 110)
+     (text "species_check_concordance" "Concordance" "Whether sylph and kraken2 agree" :width 125)
+     (group "sylph"
+            (number "sylph_top_adjusted_ani_pct" "ANI (%)" "Average nucleotide identity to the top genome" :width 85)
             (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
             (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
      (group "kraken2"
-            (verdict "kraken2_verdict" "Verdict" "Whether kraken2 found the expected taxa" :width 130)
-            (text "kraken2_top_taxon" "Top Taxon" "Most abundant taxon" :width 200)
             (number "kraken2_expected_pct" "Expected (%)" "Percentage of the classified reads that are in the expected taxa")
             (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified"))
      (group "Bracken"
-            (text "bracken_top_species" "Top Species" "Most abundant species. Illumina only." :width 200)
             (number "bracken_top_pct" "Top Species (%)" "Percentage of the classified reads that are the top species")
-            (number "bracken_expected_pct" "Expected (%)" "Percentage of the classified reads that are in the expected taxa"))
-     (text "species_check_concordance" "Concordance" "Whether sylph and kraken2 agree" :width 130)]}
+            (number "bracken_expected_pct" "Expected (%)" "Percentage of the classified reads that are in the expected taxa"))]}
 
    {:id :depth
     :label "Reads & Depth"
@@ -206,19 +216,21 @@
     :label "Assembly"
     :columns
     [library-id
-     (text "assembler" "Assembler" "Assembler used")
-     (integer "assembly_n_contigs" "Contigs" "Number of contigs")
-     (megabases "assembly_total_length_bp" "Length (Mb)" "Total assembly length")
-     (integer "assembly_n50_bp" "N50 (bp)" "Assembly N50")
-     (number "assembly_genome_fraction_pct" "Genome Fraction (%)" "Percentage of the reference covered by the assembly")
+     assembly-verdict
+     (text "speccheck_reasons" "Assembly QC Notes" "Why the library didn't pass assembly QC" :width 120)
+     (text "assembler" "Assembler" "Assembler used" :width 85)
+     (integer "assembly_n_contigs" "Contigs" "Number of contigs" :width 80)
+     (megabases "assembly_total_length_bp" "Length (Mb)" "Total assembly length" :width 80)
+     (integer "assembly_n50_bp" "N50 (bp)" "Assembly N50" :width 90)
+     (number "assembly_genome_fraction_pct" "Genome Fraction (%)" "Percentage of the reference covered by the assembly" :width 90)
      (group "CheckM2"
-            (number "assembly_checkm2_completeness_pct" "Completeness (%)" "Estimated completeness")
-            (number "assembly_checkm2_contamination_pct" "Contamination (%)" "Estimated contamination"))
+            (number "assembly_checkm2_completeness_pct" "Completeness (%)" "Estimated completeness" :width 110)
+            (number "assembly_checkm2_contamination_pct" "Contamination (%)" "Estimated contamination" :width 110))
      (group "BUSCO"
-            (number "assembly_busco_complete_pct" "Complete (%)" "Complete genes, both single-copy and duplicated")
-            (number "assembly_busco_duplicated_pct" "Duplicated (%)" "Duplicated genes")
-            (number "assembly_busco_missing_pct" "Missing (%)" "Missing genes")
-            (text "assembly_busco_lineage" "Lineage" "BUSCO lineage used" :width 180))]}])
+            (number "assembly_busco_complete_pct" "Complete (%)" "Complete genes, both single-copy and duplicated" :width 90)
+            (number "assembly_busco_duplicated_pct" "Duplicated (%)" "Duplicated genes" :width 95)
+            (number "assembly_busco_missing_pct" "Missing (%)" "Missing genes" :width 80)
+            (text "assembly_busco_lineage" "Lineage" "BUSCO lineage used" :width 100))]}])
 
 (def failed-tasks-view
   "Unlike the other views, this has a row for each of the run's :failed_tasks."

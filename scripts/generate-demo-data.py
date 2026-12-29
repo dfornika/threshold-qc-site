@@ -102,6 +102,10 @@ OUTCOMES = {"good": 80, "low_depth": 6, "contaminated": 5, "wrong_species": 4, "
 FAILED_RUNS = {1: "PercentGtQ30", 4: "ReadN50"}
 
 
+# Runs with many more libraries than usual, counting back from the latest: how many
+LARGE_RUNS = {2: 384}
+
+
 def alnum(rng, n, alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ0123456789"):
     return "".join(rng.choices(alphabet, k=n))
 
@@ -374,7 +378,7 @@ def generate(output_dir, num_runs, seed, end):
         low, high, _ = SEQUENCERS[sequencer_type]
 
         library_qc = []
-        for n in range(1, rng.randint(low, high)):
+        for n in range(1, LARGE_RUNS.get(num_runs - 1 - i) or rng.randint(low, high)):
             outcome = rng.choices(list(OUTCOMES), weights=list(OUTCOMES.values()))[0]
             library_id = f"DEMO{date:%y}-{i:03d}{n:03d}"
             library_qc.append(make_library(library_id, sequencer_type, outcome, rng))

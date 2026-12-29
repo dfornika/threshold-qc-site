@@ -46,6 +46,25 @@
       (is (= ["Yes" nil] (map :any_failed_tasks (core/library-row-data (select "R1"))))))
     (is (= tasks (core/failed-tasks (select "R1"))))))
 
+(deftest matching-libraries-test
+  (let [records [{:library_id "L1"} {:library_id "L2"}]
+        db-state {:selected-run-id "R1"
+                  :library-qc {"R1" records}
+                  :runs [{:run_id "R1" :failed_tasks [{:tag "L1"} {:tag "L2"} {:tag "GCF_1.1"}]}]}
+        filtered #(assoc db-state :filtered-library-ids %)]
+    (testing "everything is shown if the overview has no filters"
+      (is (= records (core/matching-libraries db-state records)))
+      (is (= 3 (count (core/matching-failed-tasks db-state records))))
+      (is (nil? (core/filter-note db-state records))))
+    (testing "only libraries that match, and tasks that aren't for a library"
+      (is (= [{:library_id "L2"}] (core/matching-libraries (filtered #{"L2"}) records)))
+      (is (= ["L2" "GCF_1.1"] (map :tag (core/matching-failed-tasks (filtered #{"L2"}) records))))
+      (is (= "Filtered by the table above: 1 of 2 libraries" (core/filter-note (filtered #{"L2"}) records))))
+    (testing "nothing matches"
+      (is (= [] (core/matching-libraries (filtered #{}) records)))
+      (is (= "No libraries match the filters above" (core/details-no-rows-message (filtered #{}))))
+      (is (= "Select a run to see its libraries" (core/details-no-rows-message {:filtered-library-ids #{}}))))))
+
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]
     (is (= {:id :b} (core/selected-view {:selected-view :b} views)))

@@ -27,6 +27,10 @@ Edit [`columns.cljs`](src/main/threshold_qc/columns.cljs). It lists the columns 
 Library fields that aren't listed there are still shown in the "All Fields" tab, and run QC metrics at the end of the list of sequencing runs, so nothing needs to be changed here when the pipeline adds a metric.
 If the pipeline renames a field, its column will be blank until it's renamed here too.
 
+Each column's `:width` is its minimum. Keep the total for each tab under 1380, so that it fits beside the runs table on a 1900 pixel wide screen without scrolling sideways. There's a test for this.
+
+The tables in the tabs only show the libraries that match the overview's filters.
+
 # Development
 
 The site is written in [ClojureScript](https://clojurescript.org/), and built with [shadow-cljs](https://github.com/thheller/shadow-cljs).
