@@ -184,7 +184,7 @@
   (is (nil? (c/local-date nil))))
 
 (deftest print-file-name-test
-  (is (= "L1_R1_qc" (library-view/print-file-name "L1" "R1"))))
+  (is (= "R1-L1" (library-view/print-file-name "R1" "L1"))))
 
 (deftest compared-libraries-test
   (let [library (fn [id sample-type project] {:library_id id :sample_type sample-type :project_id project})

@@ -326,9 +326,10 @@
 ;; "@media print".
 
 (defn print-file-name
-  "What browsers suggest calling the PDF: they use the page's title."
-  [library-id run-id]
-  (str/join "_" (remove nil? [library-id run-id "qc"])))
+  "What browsers suggest calling the PDF: they use the page's title. The run is first, so
+  that files from the same one sort together."
+  [run-id library-id]
+  (str/join "-" (remove nil? [run-id library-id])))
 
 (defn- css-string [text]
   (str "\"" (str/replace text #"[\"\\\\\n<]" " ") "\""))
@@ -360,7 +361,7 @@
       :reagent-render
       (fn [{:keys [library-id run site demo-message]}]
         (let [{:keys [run_id pipeline_version]} run]
-          (reset! file-name (print-file-name library-id run_id))
+          (reset! file-name (print-file-name run_id library-id))
           [:div.print-only.print-details
            [:style (str "@page { @bottom-left { content: "
                         (css-string (str/join "  ·  " (remove nil? [library-id run_id (when demo-message "DEMO DATA")])))
