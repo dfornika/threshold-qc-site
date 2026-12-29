@@ -106,7 +106,8 @@
   {:field "library_id" :header "Library ID" :type :id})
 
 (def project-id
-  (text "project_id" "Project ID" "Project ID, from the samplesheet" :width 185))
+  {:field "project_id" :header "Project ID" :type :project :width 185
+   :doc "Project ID, from the samplesheet. Links to a MultiQC report of only that project's libraries in this run, if there is one."})
 
 ;; threshold chooses which tool decides the species of each library, sylph or
 ;; kraken2, so these can come from either.

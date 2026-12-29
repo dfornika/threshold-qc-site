@@ -198,6 +198,35 @@
       (r/as-element [:a {:href href :target "_blank" :rel "noopener noreferrer"} reference])
       reference)))
 
+(defn project-report-url
+  "The MultiQC report for only the libraries of a project in `run`, or nil if there isn't
+  one. Runs that were collected before the collector copied these have none."
+  [{:keys [run_id multiqc_project_ids]} project-id]
+  (when (some #{project-id} multiqc_project_ids)
+    (str "data/multiqc/" run_id "/" project-id "_multiqc.html")))
+
+(defn project-report-link
+  "The name of a project, linked to its MultiQC report if `href` isn't nil."
+  [project-id href]
+  (if href
+    [:a.project-link {:href href :target "_blank" :rel "noopener noreferrer"
+                      :title (str "Open the MultiQC report for " project-id " in this run")}
+     project-id]
+    project-id))
+
+(defn- project-cell
+  "Finds the link itself, rather than being given it: ag-grid doesn't draw a cell again
+  if another run is selected and it has the same library, in the same project."
+  [project-id report-url]
+  [:span [project-report-link project-id (when report-url @(r/track report-url project-id))]])
+
+(defn project-cell-renderer
+  "Shows the library's project, linked to its MultiQC report by the table's
+  `project-report` (see `library-table`)."
+  [^js params]
+  (when-let [project-id (.-value params)]
+    (r/as-element [project-cell project-id (some-> ^js (.-context params) (gobj/get "projectReport"))])))
+
 (defn chips-that-fit
   "How many of `labels` can be shown as chips in a cell that's `width` pixels wide,
   leaving room to say how many others there are. At least one."
@@ -474,6 +503,9 @@
                             :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}})
              :chips {:filter "agTextColumnFilter"
                      :cellRenderer chips-cell-renderer}
+             :project {:filter "agTextColumnFilter"
+                       :tooltipField nil
+                       :cellRenderer project-cell-renderer}
              :reference {:filter "agTextColumnFilter"
                          :cellRenderer reference-cell-renderer}
              :text (if starts-with? verdict-filter {:filter "agTextColumnFilter"})))))
@@ -617,7 +649,8 @@
 
 (def ^:private grid-context
   "What the tables' cells can use, as well as their own data."
-  (memoize (fn [on-open-library] #js {:openLibrary on-open-library})))
+  (memoize (fn [on-open-library project-report]
+             #js {:openLibrary on-open-library :projectReport project-report})))
 
 (defn- library-filters
   "The :library-ids (a set) that match the grid's filters, and the :col-ids of the
@@ -639,13 +672,15 @@
 
   `on-filtered` is called with the table's `library-filters` whenever they, or the
   libraries that match them, may have changed. `on-open-library` is called with the ID
-  of a library when its button is clicked. It mustn't change between renders."
-  [{:keys [row-data run-id columns hidden-columns view-name on-filtered on-open-library] :as props}]
+  of a library when its button is clicked. `project-report` gives the URL of a project's
+  MultiQC report, or nil. It's called again if an atom that it uses changes. Neither may
+  change between renders."
+  [{:keys [row-data run-id columns hidden-columns view-name on-filtered on-open-library project-report] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
    {:columnDefs (column-defs columns hidden-columns)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -library_id))
-    :context (grid-context on-open-library)
+    :context (grid-context on-open-library project-report)
     ;; Also covers a different run being selected: the filters stay, but match
     ;; other libraries.
     :onModelUpdated (fn [^js e] (on-filtered (library-filters (.-api e))))}])
@@ -656,7 +691,7 @@
   [{:keys [row-data run-id columns view-name on-open-library] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
    {:columnDefs (column-defs columns nil)
-    :context (grid-context on-open-library)
+    :context (grid-context on-open-library nil)
     :rowData row-data}])
 
 (defn tabs

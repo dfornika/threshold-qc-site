@@ -11,6 +11,14 @@
     (is (= "data/multiqc/R1_multiqc.html" (:multiqc_link with-report)))
     (is (nil? (:multiqc_link without)))))
 
+(deftest project-report-url-test
+  (let [run {:run_id "R1" :multiqc_project_ids ["a.b" "c"]}]
+    (is (= "data/multiqc/R1/a.b_multiqc.html" (c/project-report-url run "a.b")))
+    (is (nil? (c/project-report-url run "d")))
+    (is (nil? (c/project-report-url run nil)))
+    (testing "collected before there were any"
+      (is (nil? (c/project-report-url {:run_id "R1"} "c"))))))
+
 (deftest index-qc-metrics-test
   (let [check {:metric "ErrorRate" :value 0.5}]
     (is (= {"ErrorRate" check}

@@ -274,6 +274,17 @@ html, body, #app {
   color: var(--brand-color);
 }
 
+/* Nearly every row has one, so they're less prominent than other links. */
+.project-link {
+  color: var(--brand-color);
+  text-decoration: none;
+}
+
+.project-link:hover,
+.project-link:focus-visible {
+  text-decoration: underline;
+}
+
 /* Lists of short labels (see chips-cell-renderer, which estimates the width of a
    chip from these sizes) */
 
