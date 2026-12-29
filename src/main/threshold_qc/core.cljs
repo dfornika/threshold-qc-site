@@ -167,11 +167,18 @@
        (map index-qc-metrics)
        (map count-failed-tasks)))
 
+(defn selected-run [db-state]
+  (some #(when (= (:selected-run-id db-state) (:run_id %)) %) (:runs db-state)))
+
+(defn- project-report
+  "The URL of a project's MultiQC report for the selected run, if there is one."
+  [project-id]
+  (c/project-report-url (selected-run @db) project-id))
+
 (defn failed-tasks
   "The tasks that failed in the selected run. nil if that isn't known."
   [db-state]
-  (let [run-id (:selected-run-id db-state)]
-    (:failed_tasks (some #(when (= run-id (:run_id %)) %) (:runs db-state)))))
+  (:failed_tasks (selected-run db-state)))
 
 (defn library-row-data
   "Library QC for the selected run. Empty rather than nil if there's none:
@@ -351,7 +358,8 @@
                             :size-to-fit? fit?
                             :on-grid-ready #(reset! libraries-grid %)
                             :on-filtered libraries-filtered!
-                            :on-open-library open-library!}]]
+                            :on-open-library open-library!
+                            :project-report project-report}]]
          (when failed-tasks?
            [:div.tabbed-panel-content
             [c/failed-tasks-table {:row-data (matching-failed-tasks db-state records)
@@ -365,7 +373,7 @@
   "The dialog for the library that was opened. nil if none is."
   [db-state records]
   (let [{:keys [library-id ids]} (:library-view db-state)
-        run (some #(when (= (:selected-run-id db-state) (:run_id %)) %) (:runs db-state))]
+        run (selected-run db-state)]
     (when-let [record (some #(when (= library-id (:library_id %)) %) records)]
       [library-view/library-view {:record record
                                   :records records

@@ -8,6 +8,7 @@ Output layout (under --output-dir):
     data/demo.json                                   (marks the data as a demo)
     data/library-qc/<run_id>_library_qc.json
     data/multiqc/<run_id>_multiqc.html               (placeholder page)
+    data/multiqc/<run_id>/<project_id>_multiqc.html  (placeholder page)
 
 The output is the same every time for a given --seed. Uses only the Python
 standard library.
@@ -506,11 +507,18 @@ def generate(output_dir, num_runs, seed, end):
         if complete:
             (data_dir / "multiqc" / f"{run_id}_multiqc.html").write_text(
                 f"<!DOCTYPE html><title>MultiQC</title><p>Demo placeholder for the MultiQC report of {run_id}.</p>\n")
+        # Runs that were collected earlier don't have the projects' reports.
+        project_ids = sorted({record["project_id"] for record in library_qc}) if i >= num_runs // 4 else None
+        for project_id in project_ids or []:
+            (data_dir / "multiqc" / run_id).mkdir(exist_ok=True)
+            (data_dir / "multiqc" / run_id / f"{project_id}_multiqc.html").write_text(
+                f"<!DOCTYPE html><title>MultiQC</title><p>Demo placeholder for the MultiQC report of {project_id} in {run_id}.</p>\n")
         runs.append({
             "run_id": run_id,
             "sequencer_type": sequencer_type,
             "num_libraries": len(library_qc),
             "has_multiqc_report": complete,
+            **({} if project_ids is None else {"multiqc_project_ids": project_ids}),
             "pipeline_version": "0.1.0" if complete else None,
             "failed_tasks": failed_tasks,
             "run_qc_check": make_run_qc_check(sequencer_type, FAILED_RUNS.get(num_runs - 1 - i), rng) if complete else None,

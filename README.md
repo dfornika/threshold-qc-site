@@ -12,6 +12,7 @@ It's a static site, that reads the files written by [threshold-qc-collector](htt
 | `sequencing_runs.json` | The list of sequencing runs, their run-level QC checks, and the pipeline tasks that failed |
 | `library-qc/<SEQUENCING_RUN_ID>_library_qc.json` | The library tables. Loaded when a run is selected |
 | `multiqc/<SEQUENCING_RUN_ID>_multiqc.html` | Linked to from the list of sequencing runs |
+| `multiqc/<SEQUENCING_RUN_ID>/<PROJECT_ID>_multiqc.html` | Linked to from the project IDs of its libraries, if the project is in the sequencing run's `multiqc_project_ids` |
 
 The library QC fields are the columns of threshold's `sample_summary.csv`, which are described in
 [its documentation](https://github.com/BCCDC-PHL/threshold/blob/main/docs/output.md#column-dictionary).

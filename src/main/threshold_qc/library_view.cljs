@@ -357,7 +357,10 @@
            [:span.library-view-verdicts
             "Assembly QC" [verdict-chip (or speccheck_overall_qc "not done")]]
            [:span.library-view-context
-            (str/join " · " (remove nil? [project_id sample_type (:run_id run)]))]
+            (interpose " · " (remove nil? [(when project_id
+                                             ^{:key "project"} [c/project-report-link project_id (c/project-report-url run project_id)])
+                                           sample_type
+                                           (:run_id run)]))]
            [:span.library-view-nav
             [:span (inc index) " of " (count ids) (when filtered? " (filtered)")]
             [:button {:type "button" :disabled first? :on-click #(on-step -1) :title "Left arrow key"} "◀ Previous"]
