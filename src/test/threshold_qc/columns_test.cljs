@@ -47,10 +47,15 @@
     (is (nil? (columns/assembly-checks "none")))
     (is (nil? (columns/assembly-checks nil)))))
 
-(deftest run-qc-metric-groups-test
-  (testing "metrics that aren't known to the site are still shown"
-    (let [runs [{:run_qc_check {:checked_metrics [{:metric "NewMetric"} {:metric "ErrorRate"}]}}
-                {:run_qc_check nil}]
-          metrics (map :metric (mapcat :metrics (columns/run-qc-metric-groups runs)))]
-      (is (= "NewMetric" (last metrics)))
-      (is (apply distinct? metrics)))))
+(deftest platform-metrics-test
+  (let [[illumina nanopore] columns/platforms
+        runs [{:run_qc_check {:checked_metrics [{:metric "NewMetric"} {:metric "ErrorRate"}]}}
+              {:run_qc_check nil}]
+        metrics (columns/platform-metrics illumina runs)]
+    (testing "metrics that aren't known to the site are still shown"
+      (is (= "NewMetric" (:metric (last metrics))))
+      (is (apply distinct? (map :metric metrics))))
+    (testing "one that's usually from the other platform keeps its header"
+      (is (= "Error Rate (%)" (:header (nth (columns/platform-metrics nanopore runs) 3)))))
+    (testing "without any runs"
+      (is (= (:metrics nanopore) (columns/platform-metrics nanopore nil))))))

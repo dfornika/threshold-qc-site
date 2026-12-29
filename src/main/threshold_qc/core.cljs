@@ -15,27 +15,61 @@
 
 ;; Event handlers
 
+(defn selected-platform
+  "The ID of the platform whose tab is selected. The first, to begin with."
+  [db-state]
+  (or (:selected-platform db-state) (:id (first columns/platforms))))
+
+(defn- show-platform-run
+  "Make :selected-run-id, whose libraries are shown, the run that's selected in the
+  runs table of the selected platform. nil if there isn't one."
+  [db-state]
+  (assoc db-state :selected-run-id (get-in db-state [:selected-run-ids (selected-platform db-state)])))
+
+(defn select-run
+  "Record that `run-id` was selected in the runs table of `platform`, or that no run is
+  selected there if it's nil. Each platform has its own selected run."
+  [db-state platform run-id]
+  (cond-> (show-platform-run (assoc-in db-state [:selected-run-ids platform] run-id))
+    run-id (assoc :runs-expanded? false)))
+
+(defn select-platform [db-state platform]
+  (show-platform-run (assoc db-state :selected-platform platform)))
+
 (defn run-selected
-  "selectionChanged handler for the runs table: load library QC for the newly
-  selected run, and collapse the runs table if it was expanded, since it covers
-  them. The event also fires when a run is deselected; then there's nothing to
-  load, and the library tables are cleared."
-  [^js e]
+  "selectionChanged handler for the runs table of `platform`: load library QC for the
+  newly selected run, and collapse the runs table if it was expanded, since it
+  covers the libraries. The event also fires when a run is deselected; then there's
+  nothing to load, and the libraries table is cleared."
+  [platform ^js e]
   (let [^js row (first (.getSelectedRows (.-api e)))
         run-id (when row (.-run_id row))]
     (when run-id
       (loaders/load-library-qc run-id))
-    (swap! db (fn [db-state]
-                (cond-> (assoc db-state :selected-run-id run-id)
-                  run-id (assoc :runs-expanded? false))))))
+    (swap! db select-run platform run-id)))
+
+(defonce ^{:doc "ag-grid API of the libraries table"} libraries-grid (atom nil))
+
+(defonce ^{:doc "ag-grid filter models of the libraries table, by platform"} library-filter-models (atom {}))
+
+(defn select-platform!
+  "Each platform has its own filters on the libraries table, as well as its own
+  selected run."
+  [platform]
+  (let [previous (selected-platform @db)]
+    (when (not= platform previous)
+      (when-let [^js api @libraries-grid]
+        (swap! library-filter-models assoc previous (.getFilterModel api))
+        (.setFilterModel api (get @library-filter-models platform)))
+      (swap! db select-platform platform))))
 
 (defn restore-run-selection
-  "Select the run recorded in the db once the runs grid has rows. The grid
-  forgets its selection when it remounts (in development, Reagent remounts
-  the whole app on every hot reload), and this keeps the checkbox in step
-  with the library tables."
-  [^js e]
-  (when-let [run-id (:selected-run-id @db)]
+  "Select the run recorded in the db once the runs grid of `platform` has rows. The
+  grid forgets its selection when it remounts (in development, Reagent remounts the
+  whole app on every hot reload), and this keeps the checkbox in step with the
+  libraries table."
+  [platform ^js e]
+  (when-let [run-id (get-in @db [:selected-run-ids platform])]
     (some-> (.getRowNode (.-api e) run-id) (.setSelected true))))
 
 (defn show-selected-run
@@ -54,8 +88,6 @@
 
 (defn select-view! [view-id]
   (swap! db assoc :selected-view view-id))
-
-(defonce ^{:doc "ag-grid API of the libraries table"} libraries-grid (atom nil))
 
 (defn libraries-filtered!
   "Record the libraries table's filters (see `threshold-qc.components/library-table`)."
@@ -92,8 +124,8 @@
   [{:keys [failed_tasks] :as run}]
   (assoc run :num_failed_tasks (some-> failed_tasks count)))
 
-(defn runs-row-data [db-state]
-  (->> (:runs db-state)
+(defn runs-row-data [runs]
+  (->> runs
        (map add-multiqc-link)
        (map index-qc-metrics)
        (map count-failed-tasks)))
@@ -167,10 +199,10 @@
 
 ;; Loading and empty states
 
-(defn runs-no-rows-message [db-state]
+(defn runs-no-rows-message [db-state platform-label]
   (if (= :error (get-in db-state [:requests loaders/runs-url :status]))
     "Sequencing runs couldn't be loaded (see the message above)"
-    "No sequencing runs"))
+    (str "No " platform-label " runs")))
 
 (defn library-no-rows-message [db-state]
   (let [run-id (:selected-run-id db-state)]
@@ -197,10 +229,41 @@
 ;; The page is a flex column (.app in style.css): the header and any
 ;; notices take the height they need and .app-body fills the rest. Inside
 ;; the body are two tables in a column of resizable panels: the sequencing runs,
-;; and the selected run's libraries, with tabs to choose what's shown about them.
+;; with tabs for the platforms, and the selected run's libraries, with tabs to
+;; choose what's shown about them.
 ;; The runs table is short, and can be expanded over the top of the other, which
 ;; stays as it is underneath. Each panel has its own error boundary, so a
 ;; rendering bug in one table leaves the other working.
+
+(defn- runs-panel
+  "Tabs for the sequencing platforms, and a table of the runs of the selected one. The
+  other's table is only hidden, so that its filters, sorting and selected run are
+  kept."
+  [db-state]
+  (let [runs-by-platform (group-by columns/run-platform (:runs db-state))
+        loading? (requests/loading? db-state {:kind :sequencing-runs})
+        selected (selected-platform db-state)]
+    [:div.tabbed-panel
+     [c/tabs {:items (for [{:keys [id label]} columns/platforms]
+                       {:id id :label (str label " (" (count (runs-by-platform id)) ")")})
+              :selected selected
+              :on-select select-platform!
+              :label "Sequencing platform"}]
+     (for [{:keys [id label] :as platform} columns/platforms
+           :let [runs (runs-by-platform id)]]
+       ^{:key id}
+       [:div.tabbed-panel-content {:style (when (not= id selected) {:display "none"})}
+        [c/sequencing-runs-table {:row-data (runs-row-data runs)
+                                  :metrics (columns/platform-metrics platform runs)
+                                  :view-name (name id)
+                                  :loading? loading?
+                                  :no-rows-message (runs-no-rows-message db-state label)
+                                  :on-first-data-rendered #(restore-run-selection id %)
+                                  :on-size-changed show-selected-run
+                                  :on-selection-changed #(run-selected id %)
+                                  :toolbar [c/expand-button {:expanded? (:runs-expanded? db-state)
+                                                             :on-toggle expand-runs!
+                                                             :label "sequencing runs"}]}]])]))
 
 (defn- libraries-panel
   "Tabs, and the table for the selected one. All but the \"Failed Tasks\" tab show
@@ -226,7 +289,10 @@
                   :on-select select-view!
                   :label "Library details"
                   :note (when-let [note (filter-note db-state views records)]
-                          [:<> note " " [:button {:type "button" :on-click clear-library-filters!} "Clear filters"]])}]
+                          [:<> [:span.tabs-note-text {:title note} note] [:button {:type "button" :on-click clear-library-filters!} "Clear filters"]])
+                  ;; The run may have been scrolled out of sight in the table above.
+                  :status (when run-id
+                            (str "Current Run: " run-id))}]
          [:div.tabbed-panel-content {:style (when failed-tasks? {:display "none"})}
           [c/library-table {:row-data records
                             :run-id run-id
@@ -261,22 +327,13 @@
        [c/panel {:id "runs"
                  ;; Shows about four runs. Keeps its height when the window
                  ;; is resized.
-                 :defaultSize "230px"
+                 :defaultSize "235px"
                  :minSize "150px"
                  :groupResizeBehavior "preserve-pixel-size"}
         [c/drawer {:expanded? (:runs-expanded? db-state)
                    :on-toggle expand-runs!}
          [c/error-boundary
-          [c/sequencing-runs-table {:row-data (runs-row-data db-state)
-                                    :metric-groups (columns/run-qc-metric-groups (:runs db-state))
-                                    :loading? (requests/loading? db-state {:kind :sequencing-runs})
-                                    :no-rows-message (runs-no-rows-message db-state)
-                                    :on-first-data-rendered restore-run-selection
-                                    :on-size-changed show-selected-run
-                                    :on-selection-changed run-selected
-                                    :toolbar [c/expand-button {:expanded? (:runs-expanded? db-state)
-                                                               :on-toggle expand-runs!
-                                                               :label "sequencing runs"}]}]]]]
+          [runs-panel db-state]]]]
 
        [c/resize-handle]
 

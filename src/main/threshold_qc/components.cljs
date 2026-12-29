@@ -302,12 +302,18 @@
          opts]
       (reset! message (or no-rows-message "No rows"))
       (reset! fit? size-to-fit?)
-      (let [fit! (fn [^js e]
-                   (when (and @fit? @container)
-                     (let [width (width-beside-scrollbar @container)]
-                       ;; It's 0 or less while the table is hidden.
-                       (when (pos? width)
-                         (.sizeColumnsToFit (.-api e) width)))))]
+      (let [fit-now! (fn [^js e]
+                       (when (and @fit? @container (not (.isDestroyed (.-api e))))
+                         (let [width (width-beside-scrollbar @container)]
+                           ;; It's 0 or less while the table is hidden.
+                           (when (pos? width)
+                             (.sizeColumnsToFit (.-api e) width)))))
+            fit! (fn [^js e]
+                   (fit-now! e)
+                   ;; When a hidden table is shown, its scrollbar isn't drawn yet.
+                   (when-let [^js scrollbar (some-> ^js @container (.querySelector ".ag-body-vertical-scroll"))]
+                     (when (zero? (.-clientWidth scrollbar))
+                       (js/requestAnimationFrame #(fit-now! e)))))]
         [:div.table-panel
          [:div.ag-theme-balham.table-grid {:ref #(reset! container %)}
           [ag-grid-react
@@ -415,10 +421,16 @@
     (let [v (gobj/getValueByKeys params "data" field)]
       (when (number? v) (* scale v)))))
 
+(def ^:private verdict-filter
+  "Filter options for verdicts. By default, ag-grid looks for the text anywhere in the
+  value, so \"match\" would also find \"mismatch\"."
+  {:filter "agTextColumnFilter"
+   :filterParams {:defaultOption "startsWith"}})
+
 (defn column-def
   "Turn a column (or group of columns) from `threshold-qc.columns` into an
   ag-grid column definition."
-  [{:keys [field col-id header doc type decimals scale width columns tooltip-field]
+  [{:keys [field col-id header doc type decimals scale width columns tooltip-field starts-with?]
     :or {width 100}}]
   (if columns
     {:headerName header
@@ -441,8 +453,8 @@
                               :valueFormatter (fixed decimals)}
                        scale (assoc :valueGetter (scaled-value-getter field scale)))
              :verdict (merge (fixed-width header 95)
-                             {:filter "agTextColumnFilter"
-                              :cellClassRules verdict-class-rules})
+                             verdict-filter
+                             {:cellClassRules verdict-class-rules})
              :alert (merge (fixed-width header 80)
                            {:filter "agTextColumnFilter"
                             :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}})
@@ -450,7 +462,7 @@
                      :cellRenderer chips-cell-renderer}
              :reference {:filter "agTextColumnFilter"
                          :cellRenderer reference-cell-renderer}
-             :text {:filter "agTextColumnFilter"}))))
+             :text (if starts-with? verdict-filter {:filter "agTextColumnFilter"})))))
 
 (defn- show-column
   "ag-grid leaves a column hidden unless it's told otherwise."
@@ -485,7 +497,7 @@
     (str "Must be " (when pass_above_or_below (str pass_above_or_below " ")) threshold unit)))
 
 (defn run-qc-metric-column-def
-  "Runs table column for a metric from `threshold-qc.columns/run-qc-metrics`.
+  "Runs table column for a metric from `threshold-qc.columns/platforms`.
   The cell is highlighted if the metric failed, and its tooltip shows the
   threshold that was applied to that run."
   [{:keys [metric header doc decimals unit]}]
@@ -507,24 +519,24 @@
                        "qc-undetermined" #(= "UNDETERMINED" (metric-field % "pass_fail"))}})))
 
 (defn- make-sequencing-runs-column-defs
-  "`metric-groups` are from `threshold-qc.columns/run-qc-metric-groups`. Every
-  column should fit on a 1900 pixel wide screen, so keep the headers short."
-  [metric-groups]
+  "`metrics` are from `threshold-qc.columns/platform-metrics`."
+  [metrics]
   (into
    [{:field "run_id"
      :headerName "Run ID"
-     :width 290
-     :minWidth 290
+     ;; Fits the longest ones, from PromethIONs
+     :width 360
+     :minWidth 360
      :filter "agTextColumnFilter"
      :cellRenderer (id-cell-renderer :copy-button? true)
      :comparator run-id/compare-run-ids
      :sort "desc"}
     (merge
      (fixed-width "Run QC" 85)
+     verdict-filter
      {:field "run_qc_check.overall_qc_pass_fail"
       :headerName "Run QC"
       :headerTooltip "Overall result of the run-level QC check"
-      :filter "agTextColumnFilter"
       :cellClassRules verdict-class-rules
       :tooltipValueGetter (fn [^js params]
                             (when (nil? (.-value params))
@@ -567,22 +579,21 @@
       :tooltipField "timestamp_collected"
       :filter "agTextColumnFilter"
       :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))})]
-   (for [{:keys [header metrics]} metric-groups]
-     {:headerName header
-      :children (map run-qc-metric-column-def metrics)})))
+   (map run-qc-metric-column-def metrics)))
 
 (def sequencing-runs-column-defs
   "Memoized for the same reason as `column-defs`, and to keep the sort order."
   (memoize (comp clj->js make-sequencing-runs-column-defs)))
 
 (defn sequencing-runs-table
-  "Sequencing runs table. One run may be selected at a time.
+  "Sequencing runs table. One run may be selected at a time. `view-name` is used to
+  name the exported file.
   Also takes :loading?, :no-rows-message, :on-first-data-rendered,
   :on-size-changed and :toolbar (see `table`)."
-  [{:keys [row-data metric-groups on-selection-changed] :as props}]
+  [{:keys [row-data metrics view-name on-selection-changed] :as props}]
   [table (assoc props
-                :export-file-name #(str (today-iso-date) "_sequencing_runs.csv"))
-   {:columnDefs (sequencing-runs-column-defs metric-groups)
+                :export-file-name #(str (today-iso-date) "_" view-name "_sequencing_runs.csv"))
+   {:columnDefs (sequencing-runs-column-defs metrics)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -run_id))
     :rowSelection {:mode "singleRow" :checkboxes true}
@@ -628,9 +639,9 @@
     :rowData row-data}])
 
 (defn tabs
-  "A row of tabs, with a `note` (hiccup) after them if there is one. `items` are maps
-  with an :id and a :label."
-  [{:keys [items selected on-select label note]}]
+  "A row of tabs, with a `note` after them, and `status` at the far right, if there are
+  any (hiccup or strings). `items` are maps with an :id and a :label."
+  [{:keys [items selected on-select label note status]}]
   [:div.tabs {:role "group" :aria-label label}
    (for [{:keys [id label]} items]
      ^{:key id}
@@ -639,4 +650,6 @@
                    :on-click #(on-select id)}
       label])
    (when note
-     [:span.tabs-note {:role "status"} note])])
+     [:span.tabs-note {:role "status"} note])
+   (when status
+     [:span.tabs-status status])])
