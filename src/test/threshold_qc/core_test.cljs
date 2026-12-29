@@ -2,6 +2,7 @@
   (:require [cljs.test :refer-macros [deftest is testing]]
             [threshold-qc.components :as c]
             [threshold-qc.core :as core]
+            [threshold-qc.library-view :as library-view]
             [threshold-qc.loaders :as loaders]))
 
 (deftest runs-row-data-test
@@ -95,6 +96,17 @@
                         (core/select-platform :illumina)
                         :selected-run-id)))))))
 
+(deftest step-library-test
+  (let [step #(get-in (core/step-library {:library-view {:library-id %1 :ids ["A" "B" "C"]}} %2) [:library-view :library-id])]
+    (is (= ["B" "A" "A" "C"] [(step "A" 1) (step "B" -1) (step "A" -1) (step "C" 1)])))
+  (is (= {} (core/step-library {} 1))))
+
+(deftest library-failed-tasks-test
+  (let [db-state {:selected-run-id "R1" :runs [{:run_id "R1" :failed_tasks [{:tag "L1" :exit_status 137} {:tag "L2"}]} {:run_id "R2"}]}]
+    (is (= ["Out of memory"] (map :likely_cause (core/library-failed-tasks db-state "L1"))))
+    (is (= [] (core/library-failed-tasks db-state "L3")))
+    (is (nil? (core/library-failed-tasks (assoc db-state :selected-run-id "R2") "L1")))))
+
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]
     (is (= {:id :b} (core/selected-view {:selected-view :b} views)))
@@ -162,3 +174,10 @@
 (deftest local-date-test
   (is (= "2026-12-24" (c/local-date "2026-12-24T23:30:00-08:00")))
   (is (nil? (c/local-date nil))))
+
+(deftest compared-libraries-test
+  (let [library (fn [id sample-type project] {:library_id id :sample_type sample-type :project_id project})
+        records [(library "A" "isolate" "p") (library "B" "isolate" "p") (library "C" "isolate" "q") (library "D" "metagenomic" "p")]
+        ids #(map :library_id (library-view/compared-libraries (first records) records %))]
+    (is (= ["B"] (ids false)))
+    (is (= ["B" "C"] (ids true)))))

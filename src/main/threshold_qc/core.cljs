@@ -5,6 +5,7 @@
             [ag-grid-community :as ag-grid-community]
             [threshold-qc.columns :as columns]
             [threshold-qc.components :as c]
+            [threshold-qc.library-view :as library-view]
             [threshold-qc.loaders :as loaders]
             [threshold-qc.requests :as requests]
             [threshold-qc.state :refer [db]]))
@@ -98,6 +99,42 @@
 (defn clear-library-filters! []
   (some-> ^js @libraries-grid (.setFilterModel nil)))
 
+(defn- shown-library-ids
+  "The IDs of the libraries in the table, as it's filtered and sorted."
+  [^js api]
+  (let [ids (volatile! [])]
+    (.forEachNodeAfterFilterAndSort api (fn [^js node] (vswap! ids conj (.-id node))))
+    @ids))
+
+(defn open-library! [library-id]
+  (let [ids (some-> @libraries-grid shown-library-ids)]
+    (swap! db assoc :library-view {:library-id library-id
+                                   :ids (if (some #{library-id} ids) ids [library-id])})))
+
+(defn step-library
+  "Show the library that's `n` after the open one (before it, if `n` is negative), if
+  there is one."
+  [db-state n]
+  (let [{:keys [library-id ids]} (:library-view db-state)
+        index (first (keep-indexed (fn [i id] (when (= id library-id) i)) ids))]
+    (if-let [next-id (when index (get ids (+ index n)))]
+      (assoc-in db-state [:library-view :library-id] next-id)
+      db-state)))
+
+(defn step-library! [n]
+  (swap! db step-library n))
+
+(defn close-library!
+  "Close the library view, and leave the table at the library that was shown last."
+  []
+  (let [library-id (get-in @db [:library-view :library-id])]
+    (swap! db dissoc :library-view)
+    (when-let [^js api @libraries-grid]
+      (when-let [^js node (.getRowNode api library-id)]
+        (when (some? (.-rowIndex node))
+          (.ensureNodeVisible api node)
+          (.flashCells api #js {:rowNodes #js [node]}))))))
+
 (defn dismiss-error! [url]
   (swap! db requests/dismiss url))
 
@@ -176,12 +213,22 @@
   "The selected run's failed tasks, without those of libraries that don't match
   the libraries table's filters. Tasks that aren't for a library are always included."
   [db-state records]
-  (let [hidden (set/difference (into #{} (map :library_id) records)
+  (let [library? (into #{} (map :library_id) records)
+        hidden (set/difference library?
                                (into #{} (map :library_id) (matching-libraries db-state records)))]
     (into []
           (comp (remove (comp hidden :tag))
-                (map #(assoc % :likely_cause (likely-cause (:exit_status %)))))
+                (map #(assoc %
+                             :likely_cause (likely-cause (:exit_status %))
+                             :not_a_library (not (library? (:tag %))))))
           (failed-tasks db-state))))
+
+(defn library-failed-tasks
+  "The tasks that failed for a library. nil if that isn't known."
+  [db-state library-id]
+  (some->> (failed-tasks db-state)
+           (filter #(= library-id (:tag %)))
+           (mapv #(assoc % :likely_cause (likely-cause (:exit_status %))))))
 
 (defn filter-note
   "Says how the libraries are filtered, since the filters may be on columns that the
@@ -280,8 +327,8 @@
             {selected :id} (selected-view db-state views)
             failed-tasks? (= selected (:id columns/failed-tasks-view))
             {:keys [id columns fit?] :or {fit? true}} (if failed-tasks?
-                                                         (first views)
-                                                         (selected-view db-state views))
+                                                        (first views)
+                                                        (selected-view db-state views))
             run-id (:selected-run-id db-state)]
         [:div.tabbed-panel
          [c/tabs {:items views
@@ -303,19 +350,38 @@
                             :view-name (if (= id :overview) "library_qc" (name id))
                             :size-to-fit? fit?
                             :on-grid-ready #(reset! libraries-grid %)
-                            :on-filtered libraries-filtered!}]]
+                            :on-filtered libraries-filtered!
+                            :on-open-library open-library!}]]
          (when failed-tasks?
            [:div.tabbed-panel-content
             [c/failed-tasks-table {:row-data (matching-failed-tasks db-state records)
                                    :run-id run-id
                                    :no-rows-message (failed-tasks-no-rows-message db-state)
                                    :columns (:columns columns/failed-tasks-view)
-                                   :view-name (name selected)}]])]))))
+                                   :view-name (name selected)
+                                   :on-open-library open-library!}]])]))))
+
+(defn- open-library-view
+  "The dialog for the library that was opened. nil if none is."
+  [db-state records]
+  (let [{:keys [library-id ids]} (:library-view db-state)
+        run (some #(when (= (:selected-run-id db-state) (:run_id %)) %) (:runs db-state))]
+    (when-let [record (some #(when (= library-id (:library_id %)) %) records)]
+      [library-view/library-view {:record record
+                                  :records records
+                                  :run run
+                                  :platform (some #(when (= (columns/run-platform run) (:id %)) %) columns/platforms)
+                                  :failed-tasks (library-failed-tasks db-state library-id)
+                                  :ids ids
+                                  :filtered? (some? (:library-filters db-state))
+                                  :on-step step-library!
+                                  :on-close close-library!}])))
 
 (defn app
   "Root component."
   []
-  (let [db-state @db]
+  (let [db-state @db
+        records (library-row-data db-state)]
     [:div.app
      [c/header {:title title :app-version app-version}]
      [c/demo-notice (get-in db-state [:demo :message])]
@@ -340,7 +406,9 @@
        [c/panel {:id "libraries" :minSize "20"}
         [c/error-boundary
          [libraries-panel {:db-state db-state
-                           :records (library-row-data db-state)}]]]]]]))
+                           :records records}]]]]]
+     [c/error-boundary
+      [open-library-view db-state records]]]))
 
 ;; Startup
 
