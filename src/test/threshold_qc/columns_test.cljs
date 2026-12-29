@@ -25,6 +25,20 @@
     (doseq [columns (cons columns/overview (map :columns columns/detail-views))]
       (is (= "library_id" (:field (first columns)))))))
 
+(deftest assembly-checks-test
+  (testing "the same check from two tools, or written in either of speccheck's ways, is shown once"
+    (is (= ["Completeness" "Contigs" "N50" "Genome Size"]
+           (columns/assembly-checks (str "Checkm.Completeness >=91 (qualibact-v1.1); Checkm.# contigs <=500 (qualibact-v1.1); "
+                                         "Quast.# contigs (>= 0 bp) <=500 (qualibact-v1.1); Quast.N50 >=15000 (qualibact-v1.1); "
+                                         "N50 <15000.0; Quast.Total length (>= 0 bp) >=4300000 (custom)")))))
+  (testing "species criteria, whose value has a space"
+    (is (= ["Species"] (columns/assembly-checks "Sylph.species_name regex^Escherichia coli (qualibact-v1.1)"))))
+  (testing "a check without a threshold, or that isn't known, isn't dropped"
+    (is (= ["GC" "Something_New"] (columns/assembly-checks "Checkm.GC_Content; Tool.Something_New >=3 (custom)"))))
+  (testing "none"
+    (is (nil? (columns/assembly-checks "none")))
+    (is (nil? (columns/assembly-checks nil)))))
+
 (deftest run-qc-metric-groups-test
   (testing "metrics that aren't known to the site are still shown"
     (let [runs [{:run_qc_check {:checked_metrics [{:metric "NewMetric"} {:metric "ErrorRate"}]}}

@@ -199,6 +199,16 @@ html, body, #app {
   min-height: 0;
 }
 
+/* Cell text can be selected, but selecting headers gets in the way of dragging
+   their edges to resize columns. */
+.table-grid .ag-header {
+  user-select: none;
+}
+
+.table-grid .ag-header input {
+  user-select: text;
+}
+
 .table-toolbar {
   flex: 0 0 auto;
 }
@@ -216,6 +226,29 @@ html, body, #app {
 .link-button:hover {
   border-color: var(--brand-color);
   color: var(--brand-color);
+}
+
+/* Lists of short labels (see chips-cell-renderer, which estimates the width of a
+   chip from these sizes) */
+
+.chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: middle;
+}
+
+.chip {
+  padding: 0 6px;
+  border-radius: 8px;
+  background-color: #dbe5ee;
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.chip-overflow {
+  font-size: 11px;
 }
 
 /* Tabs for choosing which columns the lower library table shows. */
