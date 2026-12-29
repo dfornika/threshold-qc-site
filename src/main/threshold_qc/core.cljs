@@ -1,5 +1,6 @@
 (ns threshold-qc.core
-  (:require [reagent.dom.client :as rdomc]
+  (:require [clojure.set :as set]
+            [reagent.dom.client :as rdomc]
             [ag-grid-community :as ag-grid-community]
             [threshold-qc.columns :as columns]
             [threshold-qc.components :as c]
@@ -35,6 +36,13 @@
 
 (defn select-view! [view-id]
   (swap! db assoc :selected-view view-id))
+
+(defn libraries-filtered!
+  "Record which libraries match the overview's filters (nil if it has none), so
+  that the tables below it only show those."
+  [library-ids]
+  (when (not= library-ids (:filtered-library-ids @db))
+    (swap! db assoc :filtered-library-ids library-ids)))
 
 (defn dismiss-error! [url]
   (swap! db requests/dismiss url))
@@ -86,6 +94,27 @@
     (mapv #(assoc % :any_failed_tasks (when (failed? (:library_id %)) "Yes"))
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
 
+(defn matching-libraries
+  "The `records` of libraries that match the overview's filters."
+  [db-state records]
+  (if-let [ids (:filtered-library-ids db-state)]
+    (filterv (comp ids :library_id) records)
+    records))
+
+(defn matching-failed-tasks
+  "The selected run's failed tasks, without those of libraries that don't match
+  the overview's filters. Tasks that aren't for a library are always included."
+  [db-state records]
+  (let [hidden (set/difference (into #{} (map :library_id) records)
+                               (into #{} (map :library_id) (matching-libraries db-state records)))]
+    (into [] (remove (comp hidden :tag)) (failed-tasks db-state))))
+
+(defn filter-note
+  "Says that the tables below the overview are filtered too. nil if they aren't."
+  [db-state records]
+  (when (:filtered-library-ids db-state)
+    (str "Filtered by the table above: " (count (matching-libraries db-state records)) " of " (count records) " libraries")))
+
 (defn selected-view
   "The one of `views` whose tab is selected. The first, to begin with."
   [db-state views]
@@ -106,6 +135,14 @@
       (= :error (get-in db-state [:requests (loaders/library-qc-url run-id) :status]))
       "Library QC couldn't be loaded (see the message above)"
       :else "No library QC for this run")))
+
+(defn details-no-rows-message
+  "For the tables below the overview, which are also empty if nothing matches its
+  filters."
+  [db-state]
+  (if (and (= #{} (:filtered-library-ids db-state)) (seq (library-row-data db-state)))
+    "No libraries match the filters above"
+    (library-no-rows-message db-state)))
 
 (defn failed-tasks-no-rows-message [db-state]
   (cond
@@ -130,26 +167,29 @@
 
 (defn- detail-panel
   "Tabs, and the library table for the selected one. `table-props` are shared
-  with the overview table."
-  [db-state table-props]
-  (let [views (columns/views (:row-data table-props))
+  with the overview table, whose filters apply here too."
+  [db-state {records :row-data :as table-props}]
+  (let [views (columns/views records)
         {:keys [id fit?] :as view :or {fit? true}} (selected-view db-state views)]
     [:div.tabbed-panel
      [c/tabs {:items views
               :selected id
               :on-select select-view!
-              :label "Library details"}]
+              :label "Library details"
+              :note (filter-note db-state records)}]
      [:div.tabbed-panel-content
       ;; Keyed, so that each view gets a new table, with its columns sized to
       ;; fit.
       ^{:key id}
       (let [props (assoc table-props
+                         :row-data (matching-libraries db-state records)
+                         :no-rows-message (details-no-rows-message db-state)
                          :columns (:columns view)
                          :view-name (name id)
                          :size-to-fit? fit?)]
         (if (= id (:id columns/failed-tasks-view))
           [c/failed-tasks-table (assoc props
-                                       :row-data (or (failed-tasks db-state) [])
+                                       :row-data (matching-failed-tasks db-state records)
                                        :loading? false
                                        :no-rows-message (failed-tasks-no-rows-message db-state))]
           [c/library-table props]))]]))
@@ -171,10 +211,10 @@
       [c/panel-group {:orientation "horizontal" :style {:height "100%"}}
 
        [c/panel {:id "runs"
-                 ;; Fits the run ID, run QC, sequencer and MultiQC columns;
-                 ;; widen it to see the rest. Keeps its width when the window is
+                 ;; Fits the run ID and run QC columns; widen it to see the
+                 ;; rest. Keeps its width when the window is
                  ;; resized.
-                 :defaultSize "710px"
+                 :defaultSize "485px"
                  :minSize "250px"
                  :groupResizeBehavior "preserve-pixel-size"}
         [c/error-boundary
@@ -193,6 +233,7 @@
           [c/error-boundary
            [c/library-table (assoc table-props
                                    :columns columns/overview
+                                   :on-filtered libraries-filtered!
                                    :view-name "library_qc")]]]
          [c/resize-handle]
          [c/panel {:id "details" :minSize "10"}

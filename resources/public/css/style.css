@@ -250,6 +250,15 @@ html, body, #app {
   cursor: pointer;
 }
 
+.tabs-note {
+  align-self: center;
+  margin-left: 12px;
+  color: var(--brand-color);
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .tab:hover {
   color: var(--brand-color);
 }
