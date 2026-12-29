@@ -34,6 +34,27 @@
 (defn resize-handle []
   [separator {:className "resize-handle"}])
 
+;; Expanding a panel over the others
+
+(defn drawer
+  "Fills its panel or, when expanded, extends down over the panels below without
+  changing their size. Pressing Escape inside it collapses it. Styled by the .drawer
+  rules in style.css."
+  [{:keys [expanded? on-toggle]} & children]
+  (into [:div.drawer {:class (when expanded? "drawer-expanded")
+                      :on-key-down (fn [^js e]
+                                     (when (and expanded? (= "Escape" (.-key e)))
+                                       (on-toggle false)))}]
+        children))
+
+(defn expand-button
+  "Expands or collapses a `drawer`. `label` says what there is more of."
+  [{:keys [expanded? on-toggle label]}]
+  [:button.expand-button {:type "button"
+                          :aria-expanded (boolean expanded?)
+                          :on-click #(on-toggle (not expanded?))}
+   (if expanded? (str "▲ Show fewer " label) (str "▼ Show more " label))])
+
 ;; Header
 
 (defn header
@@ -221,8 +242,9 @@
   {:field field
    :headerName header-name
    :cellRenderer (link-cell-renderer text)
-   :width 90
-   :minWidth 90
+   :width 85
+   :minWidth 85
+   :suppressSizeToFit true
    :sortable false
    :filter false
    :floatingFilter false})
@@ -230,13 +252,14 @@
 ;; Tables
 
 (def default-col-def
+  ;; A JS object, so that it's the same one each time (see `column-defs`).
   ;; :minWidth stops sizeColumnsToFit squeezing headers into unreadable
   ;; stubs in a narrow table; it scrolls sideways instead.
-  {:minWidth 100
-   :sortable true
-   :resizable true
-   :filter true
-   :floatingFilter true})
+  #js {:minWidth 100
+       :sortable true
+       :resizable true
+       :filter true
+       :floatingFilter true})
 
 (defn today-iso-date
   "Today's local date as YYYY-MM-DD, for export file names."
@@ -261,10 +284,12 @@
 
   `loading?` shows ag-grid's loading overlay; `no-rows-message` is shown
   when there are no rows; `on-first-data-rendered` is called with the grid
-  event once rows appear. Columns are fitted to the table's width unless
+  event once rows appear, `on-grid-ready` with the grid's API, and `on-size-changed` when the table's size changes.
+  `toolbar` is shown after the Export CSV button. Columns are fitted to the table's width unless
   `size-to-fit?` is false."
   [_props _opts]
   (let [grid-api (atom nil)
+        fit? (atom true)
         container (atom nil)
         ;; ag-grid doesn't redraw a no-rows overlay that's already showing
         ;; when overlayNoRowsTemplate changes, so the message would go stale
@@ -272,12 +297,17 @@
         ;; the message from a ratom instead, so it updates in place.
         message (r/atom nil)
         no-rows-overlay (r/reactify-component (fn [] [:span @message]))]
-    (fn [{:keys [loading? no-rows-message on-first-data-rendered export-file-name size-to-fit?]
+    (fn [{:keys [loading? no-rows-message on-first-data-rendered on-grid-ready on-size-changed export-file-name size-to-fit? toolbar]
           :or {size-to-fit? true}}
          opts]
       (reset! message (or no-rows-message "No rows"))
-      (let [fit! (fn [^js e] (when (and size-to-fit? @container)
-                             (.sizeColumnsToFit (.-api e) (width-beside-scrollbar @container))))]
+      (reset! fit? size-to-fit?)
+      (let [fit! (fn [^js e]
+                   (when (and @fit? @container)
+                     (let [width (width-beside-scrollbar @container)]
+                       ;; It's 0 or less while the table is hidden.
+                       (when (pos? width)
+                         (.sizeColumnsToFit (.-api e) width)))))]
         [:div.table-panel
          [:div.ag-theme-balham.table-grid {:ref #(reset! container %)}
           [ag-grid-react
@@ -286,25 +316,80 @@
                    :defaultColDef default-col-def
                    :theme "legacy"
                    :pagination false
+                   ;; Thin headers leave more room for rows. Headers that need two
+                   ;; lines are still given them.
+                   :groupHeaderHeight 20
+                   :headerHeight 28
+                   :floatingFiltersHeight 26
                    ;; So that there's always a scrollbar for `width-beside-scrollbar`
                    ;; to measure, even before there are any rows.
                    :alwaysShowVerticalScroll true
                    :enableCellTextSelection true
                    :enableBrowserTooltips true
-                   :onGridReady (fn [^js e] (reset! grid-api (.-api e)))
+                   :onGridReady (fn [^js e]
+                                  (reset! grid-api (.-api e))
+                                  (when on-grid-ready (on-grid-ready (.-api e))))
+                   ;; When it's given different columns
+                   :onNewColumnsLoaded fit!
                    :onFirstDataRendered (fn [^js e]
                                           (fit! e)
                                           (when on-first-data-rendered (on-first-data-rendered e)))
-                   :onGridSizeChanged fit!
+                   :onGridSizeChanged (fn [^js e]
+                                        (fit! e)
+                                        (when on-size-changed (on-size-changed e)))
                    :onColumnResized redraw-chips!}
                   opts)]]
          (when export-file-name
            [:div.table-toolbar
             [:button {:on-click #(some-> ^js @grid-api
                                          (.exportDataAsCsv #js {:fileName (export-file-name)}))}
-             "Export CSV"]])]))))
+             "Export CSV"]
+            toolbar])]))))
 
 ;; Column definitions
+
+(def ^:private header-font
+  "The font of the tables' headers, which depends on what's installed. nil outside a
+  browser."
+  (delay
+    (when (exists? js/document)
+      (let [el (js/document.createElement "div")]
+        (set! (.-className el) "ag-theme-balham")
+        (.appendChild js/document.body el)
+        (let [style (js/getComputedStyle el)
+              font (str "600 " (.-fontSize style) " " (.-fontFamily style))]
+          (.remove el)
+          font)))))
+
+(def ^:private text-width
+  "The width in pixels of `text` in a table header. Estimated outside a browser."
+  (let [context (delay (.getContext (js/document.createElement "canvas") "2d"))]
+    (memoize (fn [text]
+               (if-let [font @header-font]
+                 (do (set! (.-font ^js @context) font)
+                     (.-width (.measureText ^js @context text)))
+                 (* 6.5 (count text)))))))
+
+(defn header-width
+  "How wide a column has to be for its `header` to fit on one line."
+  [header]
+  (+ 27 (js/Math.ceil (text-width header)))) ; 24 is the cell's padding
+
+(defn- column-widths
+  "ag-grid options for a column that's wide enough for its header if the table has room
+  for it, but can be narrowed to `min-width`, with the header on two lines, if not."
+  [header min-width]
+  {:width (max min-width (header-width header))
+   :minWidth min-width
+   :wrapHeaderText true
+   :autoHeaderHeight true})
+
+(defn- fixed-width
+  "Like `column-widths`, for a column that isn't widened to fill the table, since its
+  values are always short."
+  [header min-width]
+  (let [width (max min-width (header-width header))]
+    {:width width :minWidth width :suppressSizeToFit true}))
 
 (def verdict-class-rules
   "cellClassRules colouring run QC and speccheck results, and species check verdicts, via
@@ -333,20 +418,16 @@
 (defn column-def
   "Turn a column (or group of columns) from `threshold-qc.columns` into an
   ag-grid column definition."
-  [{:keys [field header doc type decimals scale width columns tooltip-field]
+  [{:keys [field col-id header doc type decimals scale width columns tooltip-field]
     :or {width 100}}]
   (if columns
     {:headerName header
      :children (map column-def columns)}
-    (merge {:field field
+    (merge (column-widths header width)
+           {:field field
+            :colId (or col-id field)
             :headerName header
             :headerTooltip doc
-            ;; Fitting the columns to the table may widen them, but not make
-            ;; them too narrow to read.
-            :width width
-            :minWidth width
-            :wrapHeaderText true
-            :autoHeaderHeight true
             :tooltipField (or tooltip-field field)}
            (case type
              :id {:width 150
@@ -359,15 +440,33 @@
                               :tooltipField nil
                               :valueFormatter (fixed decimals)}
                        scale (assoc :valueGetter (scaled-value-getter field scale)))
-             :verdict {:filter "agTextColumnFilter"
-                       :cellClassRules verdict-class-rules}
-             :alert {:filter "agTextColumnFilter"
-                     :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}}
+             :verdict (merge (fixed-width header 95)
+                             {:filter "agTextColumnFilter"
+                              :cellClassRules verdict-class-rules})
+             :alert (merge (fixed-width header 80)
+                           {:filter "agTextColumnFilter"
+                            :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}})
              :chips {:filter "agTextColumnFilter"
                      :cellRenderer chips-cell-renderer}
              :reference {:filter "agTextColumnFilter"
                          :cellRenderer reference-cell-renderer}
              :text {:filter "agTextColumnFilter"}))))
+
+(defn- show-column
+  "ag-grid leaves a column hidden unless it's told otherwise."
+  [{:keys [children] :as column-def}]
+  (if children
+    (assoc column-def :children (map show-column children))
+    (assoc column-def :hide false)))
+
+(def column-defs
+  "ag-grid column definitions for `columns`, from `threshold-qc.columns`, and for
+  `hidden-columns`, which the grid only keeps the filters and sorting of. The same
+  columns always give the same JS array: if ag-grid were given a new one each time a
+  table is rendered, it would undo any changes to the columns' widths."
+  (memoize (fn [columns hidden-columns]
+             (clj->js (concat (map #(show-column (column-def %)) columns)
+                              (map #(assoc (column-def %) :hide true) hidden-columns))))))
 
 ;; Sequencing runs table
 
@@ -392,90 +491,96 @@
   [{:keys [metric header doc decimals unit]}]
   (let [metric-field (fn [^js params field]
                        (gobj/getValueByKeys params "data" "qc_metrics" metric field))]
-    {:colId metric
-     :headerName header
-     :headerTooltip doc
-     :width 115
-     :wrapHeaderText true
-     :autoHeaderHeight true
-     :type "numericColumn"
-     :filter "agNumberColumnFilter"
-     :valueGetter #(metric-field % "value")
-     :valueFormatter (fixed decimals)
-     :tooltipValueGetter #(threshold-text {:threshold (metric-field % "threshold")
-                                           :pass_above_or_below (metric-field % "pass_above_or_below")}
-                                          unit)
-     :cellClassRules {"qc-fail" #(= "FAIL" (metric-field % "pass_fail"))
-                      "qc-undetermined" #(= "UNDETERMINED" (metric-field % "pass_fail"))}}))
+    (merge
+     (column-widths header 80)
+     {:colId metric
+      :headerName header
+      :headerTooltip doc
+      :type "numericColumn"
+      :filter "agNumberColumnFilter"
+      :valueGetter #(metric-field % "value")
+      :valueFormatter (fixed decimals)
+      :tooltipValueGetter #(threshold-text {:threshold (metric-field % "threshold")
+                                            :pass_above_or_below (metric-field % "pass_above_or_below")}
+                                           unit)
+      :cellClassRules {"qc-fail" #(= "FAIL" (metric-field % "pass_fail"))
+                       "qc-undetermined" #(= "UNDETERMINED" (metric-field % "pass_fail"))}})))
 
-(defn sequencing-runs-column-defs
-  "`metric-groups` are from `threshold-qc.columns/run-qc-metric-groups`."
+(defn- make-sequencing-runs-column-defs
+  "`metric-groups` are from `threshold-qc.columns/run-qc-metric-groups`. Every
+  column should fit on a 1900 pixel wide screen, so keep the headers short."
   [metric-groups]
   (into
-    [{:field "run_id"
-      :headerName "Run ID"
-      :width 330
-      :filter "agTextColumnFilter"
-      :cellRenderer (id-cell-renderer :copy-button? true)
-      :comparator run-id/compare-run-ids
-      :sort "desc"}
+   [{:field "run_id"
+     :headerName "Run ID"
+     :width 290
+     :minWidth 290
+     :filter "agTextColumnFilter"
+     :cellRenderer (id-cell-renderer :copy-button? true)
+     :comparator run-id/compare-run-ids
+     :sort "desc"}
+    (merge
+     (fixed-width "Run QC" 85)
      {:field "run_qc_check.overall_qc_pass_fail"
       :headerName "Run QC"
       :headerTooltip "Overall result of the run-level QC check"
-      :width 85
-      :minWidth 85
       :filter "agTextColumnFilter"
       :cellClassRules verdict-class-rules
       :tooltipValueGetter (fn [^js params]
                             (when (nil? (.-value params))
-                              "There's no QC check for this run"))}
+                              "There's no QC check for this run"))})
+    (merge
+     (column-widths "Sequencer" 90)
      {:field "sequencer_type"
       :headerName "Sequencer"
-      :width 105
-      :filter "agTextColumnFilter"}
-     (link-column "multiqc_link" "MultiQC" "MultiQC")
+      :filter "agTextColumnFilter"})
+    (link-column "multiqc_link" "MultiQC" "MultiQC")
+    (merge
+     (column-widths "Libraries" 80)
      {:field "num_libraries"
       :headerName "Libraries"
       :headerTooltip "Number of libraries"
-      :width 100
       :type "numericColumn"
-      :filter "agNumberColumnFilter"}
+      :filter "agNumberColumnFilter"})
+    (merge
+     (fixed-width "Failed Tasks" 80)
      {:field "num_failed_tasks"
       :headerName "Failed Tasks"
       :headerTooltip "Number of pipeline steps that failed, so their results are missing"
-      :width 100
       :type "numericColumn"
       :filter "agNumberColumnFilter"
       :cellClassRules {"qc-fail" (fn [^js params] (pos? (.-value params)))}
       :tooltipValueGetter (fn [^js params]
                             (when (nil? (.-value params))
-                              "It isn't known whether any steps failed"))}
+                              "It isn't known whether any steps failed"))})
+    (merge
+     (column-widths "Pipeline Version" 85)
      {:field "pipeline_version"
       :headerName "Pipeline Version"
       :headerTooltip "Version of threshold that the run was analyzed with"
-      :width 130
-      :filter "agTextColumnFilter"}
+      :filter "agTextColumnFilter"})
+    (merge
+     (column-widths "Collected" 90)
      {:field "timestamp_collected"
       :headerName "Collected"
       :headerTooltip "When the results were added to this site"
       :tooltipField "timestamp_collected"
-      :width 120
       :filter "agTextColumnFilter"
-      :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))}]
-    (for [{:keys [header metrics]} metric-groups]
-      {:headerName header
-       :children (map run-qc-metric-column-def metrics)})))
+      :valueFormatter (fn [^js params] (or (local-date (.-value params)) ""))})]
+   (for [{:keys [header metrics]} metric-groups]
+     {:headerName header
+      :children (map run-qc-metric-column-def metrics)})))
+
+(def sequencing-runs-column-defs
+  "Memoized for the same reason as `column-defs`, and to keep the sort order."
+  (memoize (comp clj->js make-sequencing-runs-column-defs)))
 
 (defn sequencing-runs-table
   "Sequencing runs table. One run may be selected at a time.
-  Also takes :loading?, :no-rows-message and :on-first-data-rendered
-  (see `table`).
-
-  Columns keep their own widths rather than being fitted to the panel, so
-  widening the panel reveals more of them."
+  Also takes :loading?, :no-rows-message, :on-first-data-rendered,
+  :on-size-changed and :toolbar (see `table`)."
   [{:keys [row-data metric-groups on-selection-changed] :as props}]
   [table (assoc props
-                :size-to-fit? false
                 :export-file-name #(str (today-iso-date) "_sequencing_runs.csv"))
    {:columnDefs (sequencing-runs-column-defs metric-groups)
     :rowData row-data
@@ -485,41 +590,46 @@
 
 ;; Library tables
 
-(defn- filtered-library-ids
-  "The set of IDs of the libraries that match the grid's filters, or nil if it has none."
+(defn- library-filters
+  "The :library-ids (a set) that match the grid's filters, and the :col-ids of the
+  columns that have one. nil if it has no filters."
   [^js api]
   (when (.isAnyFilterPresent api)
     (let [ids (volatile! (transient #{}))]
       (.forEachNodeAfterFilter api (fn [^js node] (vswap! ids conj! (.-id node))))
-      (persistent! @ids))))
+      {:library-ids (persistent! @ids)
+       :col-ids (vec (js-keys (.getFilterModel api)))})))
 
 (defn library-table
   "A table with a row for each library in the selected run. `columns` are from
   `threshold-qc.columns`, and `view-name` is used to name the exported file.
-  Also takes :loading?, :no-rows-message and :size-to-fit? (see `table`).
+  Different columns can be given to the same table to change what it shows. The
+  filters and sorting of those that are then in `hidden-columns` still apply.
+  Also takes :loading?, :no-rows-message, :size-to-fit? and :on-grid-ready (see
+  `table`).
 
-  `on-filtered`, if given, is called with the set of library IDs that match the
-  table's filters, or nil if it has none, whenever that may have changed."
-  [{:keys [row-data run-id columns view-name on-filtered] :as props}]
+  `on-filtered` is called with the table's `library-filters` whenever they, or the
+  libraries that match them, may have changed."
+  [{:keys [row-data run-id columns hidden-columns view-name on-filtered] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
-   (cond-> {:columnDefs (map column-def columns)
-            :rowData row-data
-            :getRowId (fn [^js params] (.. params -data -library_id))}
-     ;; Also covers a different run being selected: the filters stay, but match
-     ;; other libraries.
-     on-filtered (assoc :onModelUpdated (fn [^js e] (on-filtered (filtered-library-ids (.-api e))))))])
+   {:columnDefs (column-defs columns hidden-columns)
+    :rowData row-data
+    :getRowId (fn [^js params] (.. params -data -library_id))
+    ;; Also covers a different run being selected: the filters stay, but match
+    ;; other libraries.
+    :onModelUpdated (fn [^js e] (on-filtered (library-filters (.-api e))))}])
 
 (defn failed-tasks-table
   "A table with a row for each pipeline task that failed in the selected run.
   Takes the same props as `library-table`."
   [{:keys [row-data run-id columns view-name] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
-   {:columnDefs (map column-def columns)
+   {:columnDefs (column-defs columns nil)
     :rowData row-data}])
 
 (defn tabs
-  "A row of tabs, with a `note` after them if there is one. `items` are maps with
-  an :id and a :label."
+  "A row of tabs, with a `note` (hiccup) after them if there is one. `items` are maps
+  with an :id and a :label."
   [{:keys [items selected on-select label note]}]
   [:div.tabs {:role "group" :aria-label label}
    (for [{:keys [id label]} items]

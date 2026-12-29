@@ -22,7 +22,10 @@
 ;;             assembly accession) or :id
 ;;   :decimals decimal places shown (numbers only)
 ;;   :scale    multiply the value by this for display (numbers only)
-;;   :width    minimum width, in pixels
+;;   :width    minimum width, in pixels. Columns are made wide enough for their header
+;;             to fit on one line if there's room, so this is only needed for wide
+;;             values, or to allow a header to wrap more or less on small screens.
+;;   :col-id   identifies the column, if the field alone doesn't
 
 (defn- text [field header doc & {:as opts}]
   (merge {:field field :header header :doc doc :type :text} opts))
@@ -58,7 +61,7 @@
                :doc "Percentage of clusters that passed filter"}
               {:metric "PercentGtQ30" :header "Q30 (%)" :decimals 2 :unit "%"
                :doc "Percentage of bases with a quality score over 30"}
-              {:metric "PercentAligned" :header "PhiX Aligned (%)" :decimals 2 :unit "%"
+              {:metric "PercentAligned" :header "PhiX (%)" :decimals 2 :unit "%"
                :doc "Percentage of reads that aligned to PhiX"}
               {:metric "YieldTotal" :header "Yield (Gb)" :decimals 2 :unit " Gb"
                :doc "Total yield, in gigabases"}]}
@@ -70,7 +73,7 @@
               {:metric "ReadN50" :header "Read N50 (bp)" :decimals 0 :unit " bp"
                :doc "N50 of the reads that passed"}]}
    {:header "Run QC"
-    :metrics [{:metric "SumSampleFastqFileSizesMb" :header "Fastq Data (MB)" :decimals 0 :unit " MB"
+    :metrics [{:metric "SumSampleFastqFileSizesMb" :header "Fastq (MB)" :decimals 0 :unit " MB"
                :doc "Total size of the fastq files of all samples"}]}])
 
 (defn run-qc-metric-groups
@@ -100,8 +103,13 @@
 
 (def species-verdict
   (verdict "species_verdict" "Species Check"
-           "Whether the species that was found is one that was expected for the library.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab below."
+           "Whether the species that was found is one that was expected for the library.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab."
            :width 110))
+
+(def expected-taxa
+  (text "expected_taxa" "Expected Taxa" "What the library was checked against. Hover over one for its NCBI taxonomy ID."
+        :width 185
+        :tooltip-field "expected_taxids"))
 
 (def top-species
   (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 185))
@@ -115,12 +123,17 @@
            :width 95
            :tooltip-field "speccheck_reasons"))
 
+(def assembly-checks-not-passed
+  {:field "assembly_qc_checks" :header "Checks Not Passed" :type :chips :width 220
+   :tooltip-field "speccheck_reasons"
+   :doc "Assembly QC checks that the library failed, or got a warning for. Hover over them for the thresholds."})
+
 (def host-reads
   (number "dehost_host_pct" "Host Reads (%)" "Percentage of reads that were removed as host" :width 85))
 
 (def any-failed-tasks
   {:field "any_failed_tasks" :header "Failed Tasks" :type :alert :width 80
-   :doc "Whether any pipeline steps failed for the library, so their results are missing.\nThey're listed in the \"Failed Tasks\" tab below, with any that aren't for a single library."})
+   :doc "Whether any pipeline steps failed for the library, so their results are missing.\nThey're listed in the \"Failed Tasks\" tab, with any that aren't for a single library."})
 
 (def clean-bases
   (megabases "clean_bases" "Clean Bases (Mb)" "Bases left after trimming and removing host reads"))
@@ -132,8 +145,8 @@
 
 ;; Views
 ;;
-;; Each view should fit beside the runs table on a 1900 pixel wide screen without
-;; scrolling sideways, so keep the total of its columns' widths under 1380.
+;; Each view should fit on a 1900 pixel wide screen without scrolling sideways, so
+;; keep the total of its columns' widths under 1860.
 
 (def overview
   "The columns that answer the main questions about each library: is it the
@@ -145,24 +158,28 @@
   [library-id
    project-id
    (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 120)
+   expected-taxa
    species-verdict
    top-species
    top-species-reads
    assembly-verdict
+   assembly-checks-not-passed
    any-failed-tasks
    host-reads
    clean-bases
    clean-depth])
 
-(def detail-views
-  "Views offered as tabs, in order. The \"All Fields\" view is added by `views`."
-  [{:id :species
+(def main-views
+  "Views offered as tabs, in order. `views` adds the \"Failed Tasks\" and \"All Fields\" views."
+  [{:id :overview
+    :label "Overview"
+    :columns overview}
+
+   {:id :species
     :label "Species"
     :columns
     [library-id
-     (text "expected_taxa" "Expected Taxa" "What the library was checked against. Hover over one for its NCBI taxonomy ID."
-           :width 185
-           :tooltip-field "expected_taxids")
+     expected-taxa
      (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 80)
      (group "sylph"
             (verdict "sylph_verdict" "Verdict" "Whether sylph found the expected taxa" :width 110)
@@ -229,9 +246,7 @@
     :columns
     [library-id
      assembly-verdict
-     {:field "assembly_qc_checks" :header "Checks Not Passed" :type :chips :width 220
-      :tooltip-field "speccheck_reasons"
-      :doc "Assembly QC checks that the library failed, or got a warning for. Hover over them for the thresholds."}
+     assembly-checks-not-passed
      (text "assembler" "Assembler" "Assembler used" :width 85)
      (integer "assembly_n_contigs" "Contigs" "Number of contigs" :width 80)
      (megabases "assembly_total_length_bp" "Length (Mb)" "Total assembly length" :width 80)
@@ -314,13 +329,21 @@
   [columns]
   (mapcat #(or (:columns %) [%]) columns))
 
+(def ^:private known-columns
+  "Columns that have a place in some view, in the order they're shown."
+  (mapcat (comp leaf-columns :columns) main-views))
+
 (def ^:private known-fields
-  "Fields that have a place in some view, in the order they're shown."
-  (->> (cons overview (map :columns detail-views))
-       (mapcat leaf-columns)
-       (map :field)
-       distinct
-       vec))
+  (vec (distinct (map :field known-columns))))
+
+(def ^:private known-number-fields
+  (into #{} (comp (filter #(= :number (:type %))) (map :field)) known-columns))
+
+(defn col-id
+  "Columns with the same ID in different views are the same column, so they share
+  their filter and sorting."
+  [column]
+  (or (:col-id column) (:field column)))
 
 (defn all-fields-columns
   "A column for every field in `records`, under its original name and without
@@ -333,16 +356,46 @@
       (if (= field (:field library-id))
         library-id
         {:field field
+         ;; Unlike the same field in other views, this isn't scaled.
+         :col-id (str "raw:" field)
          :header field
          :width 200
-         :type (if (some #(number? (get % (keyword field))) records) :number :text)}))))
+         :type (if (or (known-number-fields field)
+                       (some #(number? (get % (keyword field))) records))
+                 :number
+                 :text)}))))
 
 (defn views
   "All of the views offered as tabs, for a run's library QC `records`."
   [records]
-  (conj detail-views
+  (conj main-views
         failed-tasks-view
         {:id :all
          :label "All Fields"
          :fit? false
          :columns (all-fields-columns records)}))
+
+(defn other-columns
+  "The columns of `views` that aren't in the one with ID `view-id`. Those of the
+  \"Failed Tasks\" view aren't included, since it isn't about libraries."
+  [views view-id]
+  (let [library-views (remove #(= (:id failed-tasks-view) (:id %)) views)
+        columns-of (comp leaf-columns :columns)
+        shown (into #{} (comp (filter #(= view-id (:id %))) (mapcat columns-of) (map col-id)) library-views)]
+    (->> (mapcat columns-of library-views)
+         (remove (comp shown col-id))
+         (reduce (fn [by-id column] (update by-id (col-id column) #(or % column))) {})
+         vals
+         (sort-by col-id)
+         vec)))
+
+(defn column-label
+  "A name for the column with ID `id` that makes sense outside its view, e.g.
+  \"sylph Verdict\"."
+  [views id]
+  (or (first (for [{:keys [columns]} views
+                   {:keys [header columns] :as column} columns
+                   leaf (or columns [column])
+                   :when (= id (col-id leaf))]
+               (if columns (str header " " (:header leaf)) (:header leaf))))
+      id))

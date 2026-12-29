@@ -61,6 +61,28 @@ html, body, #app {
   /* Without this a flex child won't shrink below its content's height,
      so the tables would push the page taller than the window. */
   min-height: 0;
+  /* What an expanded .drawer is positioned within. */
+  position: relative;
+}
+
+/* The runs table: fills its panel or, when expanded, most of .app-body. The panel
+   itself doesn't change size, so neither do the tables underneath. */
+.drawer {
+  height: 100%;
+}
+
+.drawer-expanded {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: 10;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 85%;
+  padding-bottom: var(--app-gap);
+  background-color: white;
+  border-bottom: 2px solid var(--brand-color);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
 
 /* react-resizable-panels puts an inline `flex: 0 0 auto` on the handle, which
@@ -209,8 +231,31 @@ html, body, #app {
   user-select: text;
 }
 
+/* The sort arrow goes in the header's padding, so that sorting by a column doesn't
+   push its header onto a second line. */
+.table-grid .ag-header-cell-label {
+  position: relative;
+  overflow: visible;
+}
+
+.table-grid .ag-header-cell-label .ag-sort-indicator-container {
+  position: absolute;
+  right: -13px;
+}
+
+.table-grid .ag-right-aligned-header .ag-header-cell-label .ag-sort-indicator-container {
+  right: auto;
+  left: -13px;
+}
+
+.table-grid .ag-header-cell-label .ag-sort-indicator-icon {
+  padding: 0;
+}
+
 .table-toolbar {
   flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
 }
 
 /* Links in table cells, drawn as small buttons. */
