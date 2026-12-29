@@ -37,7 +37,7 @@ The button beside a library's ID opens a view of that library, which explains ho
 
 [`explain.cljs`](src/main/threshold_qc/explain.cljs) has the explanations. They follow threshold's rules, so if those change, update it too:
 
-- How the species check decides, in `bin/check_species.py`, and its default cutoffs (`kraken2_min_expected_pct` and so on). The cutoffs that a run really used aren't in the data.
+- How the species check decides, in `bin/check_species.py`, and its cutoffs. For runs that were analyzed before threshold recorded them (`sylph_min_expected_pct`, `kraken2_min_expected_pct` and `kraken2_min_classified_pct`), sylph's verdict had none, and the defaults are used for kraken2's.
 - Which libraries get an assembly QC result, in `subworkflows/local/speccheck.nf`.
 - The checks that assembly QC made, in `assembly_checks`. For runs that were analyzed before threshold recorded them, there's only `speccheck_reasons`, in speccheck's own format, which leaves out the ones that were passed.
 

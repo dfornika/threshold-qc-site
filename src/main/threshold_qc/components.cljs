@@ -412,7 +412,7 @@
   [verdict]
   (when (some? verdict)
     (get {"PASS" "qc-pass" "match" "qc-pass"
-          "WARN" "qc-warn"
+          "WARN" "qc-warn" "mixed" "qc-warn"
           "FAIL" "qc-fail" "mismatch" "qc-fail"
           ;; Also a pass in routine-sequence-qc-site
           "PASS_WITH_WARNINGS" "qc-pass"}
