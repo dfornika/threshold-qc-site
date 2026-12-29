@@ -807,3 +807,145 @@ html, body, #app {
   margin: 0;
   text-align: right;
 }
+
+/* Printing the library view, e.g. to a PDF. The page behind it isn't printed. */
+
+.print-only {
+  display: none;
+}
+
+@page {
+  size: letter portrait;
+  margin: 0.5in 0.5in 0.6in;
+
+  @bottom-left {
+    font: 8pt Arial, sans-serif;
+    color: #555;
+  }
+
+  @bottom-right {
+    content: "Page " counter(page) " of " counter(pages);
+    font: 8pt Arial, sans-serif;
+    color: #555;
+  }
+}
+
+@media print {
+  :is(html, body, #app, .app):has(.library-view[open]) {
+    display: block;
+    height: auto;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .app:has(.library-view[open]) > :not(.library-view) {
+    display: none;
+  }
+
+  .library-view[open] {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    border: none;
+    overflow: visible;
+    font-size: 9pt;
+    /* Browsers leave out background colours otherwise, and the charts need them. */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .library-view-body {
+    display: block;
+    height: auto;
+  }
+
+  .library-view-content {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .library-view-header {
+    border: 1px solid var(--brand-color);
+    border-radius: 3px;
+    padding: 6px 10px;
+  }
+
+  .library-view-nav,
+  .choices {
+    display: none;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-details p {
+    margin: 4px 0 0;
+    font-size: 8pt;
+    color: #555;
+  }
+
+  .library-view-columns {
+    display: block;
+  }
+
+  .library-view .checks-about,
+  .library-view thead th,
+  .library-view .share-legend,
+  .library-view .share-note,
+  .library-view .verdict-chip {
+    font-size: 8pt;
+  }
+
+  .library-view th,
+  .library-view td {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .library-section h3 {
+    margin-top: 10px;
+    font-size: 11pt;
+  }
+
+  .library-view a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Page breaks */
+  .library-section h3,
+  .measurements h4 {
+    break-after: avoid;
+  }
+
+  .library-view tr,
+  .library-section:has(.comparison),
+  .share,
+  .measurement-group {
+    break-inside: avoid;
+  }
+
+  .library-section p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .measurements {
+    /* Unlike a grid's, these fill the space under the shorter ones. */
+    display: block;
+    columns: 3;
+    column-gap: 20px;
+    font-size: 8pt;
+  }
+
+  /* So that the columns line up at the top */
+  .measurements h4 {
+    margin-top: 0;
+  }
+
+  .measurement-group {
+    padding-bottom: 8px;
+  }
+}

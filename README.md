@@ -36,6 +36,8 @@ The tabs show different columns of the same table, so filters and sorting still 
 
 The button beside a library's ID opens a view of that library, which explains how its QC results were decided. The left and right arrow keys go through the libraries in the table, as it's filtered and sorted.
 
+Its "Save as PDF…" button opens the browser's print window. The layout for that is in `style.css`, under `@media print`, and is made for letter-size paper.
+
 [`explain.cljs`](src/main/threshold_qc/explain.cljs) has the explanations. They follow threshold's rules, so if those change, update it too:
 
 - How the species check decides, in `bin/check_species.py`, and its cutoffs. For runs that were analyzed before threshold recorded them (`sylph_min_expected_pct`, `kraken2_min_expected_pct` and `kraken2_min_classified_pct`), sylph's verdict had none, and the defaults are used for kraken2's.
