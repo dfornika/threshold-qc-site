@@ -168,7 +168,7 @@
             (verdict "kraken2_verdict" "Verdict"
                      "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently.\nIt doesn't depend on which species is most abundant."
                      :width 110)
-            (number "kraken2_verdict_pct" "Reads in Expected Taxa (%)"
+            (number "kraken2_verdict_pct" "Expected Taxa Reads (%)"
                     "Percentage of the classified reads that are in the expected taxa, which decides the verdict.\nEstimated by Bracken where it can be, otherwise counted by kraken2."
                     :width 110)
             (text "kraken2_top_taxon" "Top Species"
@@ -189,10 +189,10 @@
             (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
             (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
      (group "kraken2"
-            (number "kraken2_expected_pct" "Reads in Expected Taxa (%)" "Percentage of the classified reads that are in the expected taxa" :width 110)
+            (number "kraken2_expected_pct" "Expected Taxa Reads (%)" "Percentage of the classified reads that are in the expected taxa" :width 110)
             (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified"))
      (group "Bracken"
-            (number "bracken_expected_pct" "Reads in Expected Taxa (%)" "Percentage of the classified reads that are in the expected taxa" :width 110))]}
+            (number "bracken_expected_pct" "Expected Taxa Reads (%)" "Percentage of the classified reads that are in the expected taxa" :width 110))]}
 
    {:id :depth
     :label "Reads & Depth"
