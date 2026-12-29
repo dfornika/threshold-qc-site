@@ -31,6 +31,16 @@ Each column's `:width` is its minimum. Columns are widened to fit their headers 
 
 The tabs show different columns of the same table, so filters and sorting still apply after changing tabs. Each sequencing platform has its own filters. The "Failed Tasks" tab has a table of its own, which leaves out the libraries that don't match the filters.
 
+## Single-library view
+
+The button beside a library's ID opens a view of that library, which explains how its QC results were decided. The left and right arrow keys go through the libraries in the table, as it's filtered and sorted.
+
+[`explain.cljs`](src/main/threshold_qc/explain.cljs) has the explanations. They follow threshold's rules, so if those change, update it too:
+
+- How the species check decides, in `bin/check_species.py`, and its default cutoffs (`kraken2_min_expected_pct` and so on). The cutoffs that a run really used aren't in the data.
+- Which libraries get an assembly QC result, in `subworkflows/local/speccheck.nf`.
+- The checks that assembly QC made, in `assembly_checks`. For runs that were analyzed before threshold recorded them, there's only `speccheck_reasons`, in speccheck's own format, which leaves out the ones that were passed.
+
 # Development
 
 The site is written in [ClojureScript](https://clojurescript.org/), and built with [shadow-cljs](https://github.com/thheller/shadow-cljs).

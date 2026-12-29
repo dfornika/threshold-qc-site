@@ -20,7 +20,7 @@
       (is (apply distinct? fields))))
   (testing "every view fits on a 1900 pixel wide screen"
     (doseq [columns (map :columns columns/main-views)]
-      (is (< (transduce (map #(case (:type %) :id 150 (:width % 100))) + (columns/leaf-columns columns)) 1860))))
+      (is (< (transduce (map #(case (:type %) :id 165 (:width % 100))) + (columns/leaf-columns columns)) 1860))))
   (testing "every view starts with the library ID"
     (doseq [columns (map :columns columns/main-views)]
       (is (= "library_id" (:field (first columns)))))))

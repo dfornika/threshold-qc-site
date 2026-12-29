@@ -314,25 +314,34 @@
    "confidence" "Species Confidence"
    "number_of_genomes" "Genomes Found"
    "top_sequence_abundance_percent" "Species Reads"
-   "after_filtering_q30_rate" "Q30"})
+   "after_filtering_q30_rate" "Q30"
+   "Depth" "Depth"})
 
-(defn assembly-checks
-  "The labels of the checks in speccheck's `reasons`, which look like
-  \"Checkm.Completeness >=91 (qualibact-v1.1); N50 <15000.0\". One that isn't
-  known is shown by its own name. nil if there are none."
+(defn split-reasons
+  "The separate reasons in speccheck's `reasons`, which look like
+  \"Checkm.Completeness >=91 (qualibact-v1.1); N50 <15000.0\"."
   [reasons]
   (->> (str/split (or reasons "") #";")
        (map str/trim)
-       (remove #{"" "none"})
-       (map (fn [reason]
-              (let [check (str/replace reason #"^[A-Za-z]\w*\.(?=\S)" "")
-                    ;; Names can contain spaces and comparisons, so look for the known ones first.
-                    known (filter #(str/starts-with? (str check " ") (str % " ")) (keys assembly-check-labels))]
-                (if (seq known)
-                  (assembly-check-labels (apply max-key count known))
-                  (first (str/split check #" "))))))
-       distinct
-       seq))
+       (remove #{"" "none"})))
+
+(defn check-label
+  "The label of the check in one of speccheck's reasons. One that isn't known is shown
+  by its own name."
+  [reason]
+  (let [;; The tool's name. Depth has one for each type of reads.
+        check (str/replace reason #"^(DepthParser\.\w+|[A-Za-z]\w*)\.(?=\S)" "")
+        ;; Names can contain spaces and comparisons, so look for the known ones first.
+        known (filter #(str/starts-with? (str check " ") (str % " ")) (keys assembly-check-labels))]
+    (if (seq known)
+      (assembly-check-labels (apply max-key count known))
+      (first (str/split check #" ")))))
+
+(defn assembly-checks
+  "The labels of the checks in speccheck's `reasons`, each only once. nil if there are
+  none."
+  [reasons]
+  (->> (split-reasons reasons) (map check-label) distinct seq))
 
 (defn leaf-columns
   "The columns in `columns`, including those inside groups."
@@ -358,11 +367,15 @@
   [column]
   (or (:col-id column) (:field column)))
 
+(def ^:private list-fields
+  "Fields that aren't a single value, so they can't be columns."
+  #{"assembly_checks"})
+
 (defn all-fields-columns
   "A column for every field in `records`, under its original name and without
   any scaling: the known fields first, then the rest alphabetically."
   [records]
-  (let [present (into #{} (comp (mapcat keys) (map name)) records)
+  (let [present (into #{} (comp (mapcat keys) (map name) (remove list-fields)) records)
         known (filter present known-fields)
         other (sort (set/difference present (set known-fields)))]
     (for [field (concat known other)]

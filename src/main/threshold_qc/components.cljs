@@ -144,10 +144,16 @@
        (if @copied? "✓" "⧉")])))
 
 (defn- id-cell
-  [{:keys [value copy-button?]}]
+  [{:keys [value copy-button? on-open]}]
   (let [text-el (atom nil)
         select! #(some-> @text-el select-contents!)]
     [:span.id-cell
+     (when on-open
+       [:button.open-button {:type "button"
+                             :title "Show everything about this library"
+                             :aria-label (str "Open " value)
+                             :on-click #(on-open value)}
+        "▤"])
      [:span.id-cell-text {:ref #(reset! text-el %)
                           :on-double-click select!}
       value]
@@ -159,11 +165,15 @@
   20251201_SH01234_0012_ASC2104829-SC3 contain a \"-\", which the browser
   treats as a word break; double-clicking these cells selects the whole ID
   instead. With `copy-button?`, a copy button appears when the row is
-  hovered."
+  hovered. In a table with an `on-open-library` handler (see `library-table`),
+  libraries get a button that calls it."
   [& {:keys [copy-button?]}]
   (fn [^js params]
-    (r/as-element [id-cell {:value (.-value params)
-                            :copy-button? copy-button?}])))
+    (let [value (.-value params)
+          on-open (some-> ^js (.-context params) (gobj/get "openLibrary"))]
+      (r/as-element [id-cell {:value value
+                              :copy-button? copy-button?
+                              :on-open (when (and on-open (not (gobj/getValueByKeys params "data" "not_a_library"))) on-open)}]))))
 
 (defn link-cell-renderer
   "Returns a cellRenderer that shows the cell's URL as a link labelled
@@ -397,21 +407,25 @@
   (let [width (max min-width (header-width header))]
     {:width width :minWidth width :suppressSizeToFit true}))
 
+(defn verdict-class
+  "The qc-* class (see style.css) for the colour of a verdict. nil if there's none."
+  [verdict]
+  (when (some? verdict)
+    (get {"PASS" "qc-pass" "match" "qc-pass"
+          "WARN" "qc-warn"
+          "FAIL" "qc-fail" "mismatch" "qc-fail"
+          ;; Also a pass in routine-sequence-qc-site
+          "PASS_WITH_WARNINGS" "qc-pass"}
+         verdict
+         "qc-undetermined")))
+
 (def verdict-class-rules
   "cellClassRules colouring run QC and speccheck results, and species check verdicts, via
   the qc-* classes in style.css. Verdicts that aren't a call either way
   (e.g. \"no_hit\") are grey. Cells without a verdict aren't coloured."
-  (let [classes {"PASS" "qc-pass" "match" "qc-pass"
-                 "WARN" "qc-warn"
-                 "FAIL" "qc-fail" "mismatch" "qc-fail"
-                 ;; Also a pass in routine-sequence-qc-site
-                 "PASS_WITH_WARNINGS" "qc-pass"}
-        class-of (fn [^js params]
-                   (when-some [v (.-value params)]
-                     (get classes v "qc-undetermined")))]
-    (into {}
-          (map (fn [class] [class #(= class (class-of %))]))
-          ["qc-pass" "qc-warn" "qc-fail" "qc-undetermined"])))
+  (into {}
+        (map (fn [class] [class (fn [^js params] (= class (verdict-class (.-value params))))]))
+        ["qc-pass" "qc-warn" "qc-fail" "qc-undetermined"]))
 
 (defn- scaled-value-getter
   "A valueGetter that multiplies `field` by `scale`, so that sorting and
@@ -442,8 +456,8 @@
             :headerTooltip doc
             :tooltipField (or tooltip-field field)}
            (case type
-             :id {:width 150
-                  :minWidth 150
+             :id {:width 165
+                  :minWidth 165
                   :pinned "left"
                   :filter "agTextColumnFilter"
                   :cellRenderer (id-cell-renderer)}
@@ -601,6 +615,10 @@
 
 ;; Library tables
 
+(def ^:private grid-context
+  "What the tables' cells can use, as well as their own data."
+  (memoize (fn [on-open-library] #js {:openLibrary on-open-library})))
+
 (defn- library-filters
   "The :library-ids (a set) that match the grid's filters, and the :col-ids of the
   columns that have one. nil if it has no filters."
@@ -620,12 +638,14 @@
   `table`).
 
   `on-filtered` is called with the table's `library-filters` whenever they, or the
-  libraries that match them, may have changed."
-  [{:keys [row-data run-id columns hidden-columns view-name on-filtered] :as props}]
+  libraries that match them, may have changed. `on-open-library` is called with the ID
+  of a library when its button is clicked. It mustn't change between renders."
+  [{:keys [row-data run-id columns hidden-columns view-name on-filtered on-open-library] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
    {:columnDefs (column-defs columns hidden-columns)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -library_id))
+    :context (grid-context on-open-library)
     ;; Also covers a different run being selected: the filters stay, but match
     ;; other libraries.
     :onModelUpdated (fn [^js e] (on-filtered (library-filters (.-api e))))}])
@@ -633,9 +653,10 @@
 (defn failed-tasks-table
   "A table with a row for each pipeline task that failed in the selected run.
   Takes the same props as `library-table`."
-  [{:keys [row-data run-id columns view-name] :as props}]
+  [{:keys [row-data run-id columns view-name on-open-library] :as props}]
   [table (assoc props :export-file-name #(str run-id "_" view-name ".csv"))
    {:columnDefs (column-defs columns nil)
+    :context (grid-context on-open-library)
     :rowData row-data}])
 
 (defn tabs

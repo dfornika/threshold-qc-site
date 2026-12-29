@@ -16,7 +16,9 @@ standard library.
 import argparse
 import datetime
 import json
+import operator
 import random
+import re
 import shutil
 
 from pathlib import Path
@@ -250,9 +252,9 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "sylph_matched_taxid": taxid if verdict == "match" else None,
             "sylph_n_hits": rng.randint(2, 3) if outcome == "contaminated" else 1,
             "sylph_classified_pct": round(min(99.5, abundance * 1.2), 2),
-            "kraken2_verdict": verdict,
+            "kraken2_verdict": "match" if expected_pct >= 70 else "mismatch",
             "kraken2_expected_pct": round(expected_pct * 0.95, 2),
-            "species_check_concordance": f"agree_{verdict}",
+            "species_check_concordance": f"agree_{verdict}" if (expected_pct >= 70) == (verdict == "match") else "disagree",
         })
         if not nanopore:
             record["bracken_expected_pct"] = round(expected_pct, 2)
@@ -325,19 +327,57 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
         "alignment_median_insert_size_bp": None if nanopore else float(rng.randint(250, 420)),
     })
 
-    qc, reasons = "PASS", None
-    if low_depth:
-        qc, reasons = "FAIL", "Checkm.Completeness >=91 (qualibact-v1.1); Checkm.# contigs <=500 (qualibact-v1.1); Quast.N50 >=15000 (qualibact-v1.1); Checkm.Genome size (bp) >=4300000 (qualibact-v1.1); N50 <15000.0"
-    elif contaminated:
-        qc, reasons = "FAIL", "Checkm.Contamination <=4 (qualibact-v1.1); Sylph.number_of_genomes =1 (qualibact-v1.0)"
-    elif rng.random() < 0.08:
-        qc, reasons = "WARN", "Checkm.Completeness >=99 (qualibact-v1.1)"
+    qc, reasons, checks = check_assembly(record, nanopore)
     record.update({
         "speccheck_overall_qc": qc,
         "speccheck_qualibact_qc": qc,
         "speccheck_reasons": reasons,
+        "assembly_checks": checks,
     })
     return record
+
+
+def check_assembly(record, nanopore):
+    """
+    The result, reasons and checks that speccheck would give, by a few made-up rules. Its
+    own reasons are the rule that wasn't met. Those from its comparison with QualiBact,
+    which come last, say what was wrong instead.
+    """
+    size, length = record["naive_target_size_bp"], record["assembly_total_length_bp"]
+    species = record["sylph_top_species_name"]
+    rules = [  # tool, metric, value, operator, cutoffs for a warning and for a failure, source
+        ("Sylph", "top_sequence_abundance_percent", record["sylph_top_sequence_abundance_pct"], ">=", 85, 70, "threshold"),
+        ("Sylph", "number_of_genomes", record["sylph_n_hits"], "=", None, 1, "qualibact-v1.0"),
+        ("Sylph", "species_name", species, "regex", None, f"^{species}", "qualibact-v1.0"),
+        ("Checkm", "Completeness", record["assembly_checkm2_completeness_pct"], ">=", 99.1, 91, "qualibact-v1.1"),
+        ("Checkm", "Contamination", record["assembly_checkm2_contamination_pct"], "<=", 0.85, 4, "qualibact-v1.1"),
+        ("Quast", "Total length (>= 0 bp)", length, "<=", round(size * 1.1), round(size * 1.15), "qualibact-v1.1"),
+        ("Quast", "Total length (>= 0 bp)", length, ">=", round(size * 0.92), round(size * 0.9), "qualibact-v1.1"),
+        ("Checkm", "Genome size (bp)", length, "<=", round(size * 1.1), round(size * 1.15), "qualibact-v1.1"),
+        ("Checkm", "Genome size (bp)", length, ">=", round(size * 0.92), round(size * 0.9), "qualibact-v1.1"),
+        ("Busco", "Complete", record["assembly_busco_complete_pct"], ">=", 98, 95, "speccheck-default"),
+        ("Busco", "Missing", record["assembly_busco_missing_pct"], "<=", 2, 5, "speccheck-default"),
+    ]
+    if not nanopore:
+        rules += [
+            ("Fastp", "after_filtering_q30_rate", round(0.88 + (length % 100) / 1000, 4), ">=", 0.8, 0.7, "bactscout-a442af6"),
+            ("Quast", "# contigs (>= 0 bp)", record["assembly_n_contigs"], "<=", 350, 500, "qualibact-v1.1"),
+            ("Quast", "N50", record["assembly_n50_bp"], ">=", 50000, 40000, "qualibact-v1.1"),
+            ("QualiBact", "N50", record["assembly_n50_bp"], ">=", 50000, 40000, "qualibact"),
+        ]
+    met = {"<=": operator.le, ">=": operator.ge, "=": operator.eq, "regex": lambda value, pattern: re.match(pattern, value) is not None}
+
+    checks, reasons = [], {"WARN": [], "FAIL": []}
+    for tool, metric, value, symbol, warn, fail, source in rules:
+        status = "PASS"
+        for severity, cutoff in [("WARN", warn), ("FAIL", fail)]:
+            if cutoff is not None and not met[symbol](value, cutoff):
+                status = severity
+                reasons[severity].append(f"{metric} <{cutoff:.1f}" if tool == "QualiBact" else f"{tool}.{metric} {symbol}{cutoff} ({source})")
+        checks.append({"tool": tool, "metric": metric, "operator": symbol, "source": source, "status": status,
+                       "value": value, "warn_cutoff": warn, "fail_cutoff": fail})
+    qc = next((severity for severity in ["FAIL", "WARN"] if reasons[severity]), "PASS")
+    return qc, "; ".join(reasons.get(qc, [])) or "none", checks
 
 
 def fail_tasks(library_qc, rng):
@@ -419,6 +459,9 @@ def generate(output_dir, num_runs, seed, end):
         # run QC check, which the collector allows.
         complete = i > 0
         failed_tasks = fail_tasks(library_qc, failures_rng) if complete else None
+        for record in library_qc:
+            # Early versions of threshold didn't record the checks.
+            record["assembly_checks"] = (record.get("assembly_checks") or []) if i >= num_runs // 4 else None
         write_json(data_dir / "library-qc" / f"{run_id}_library_qc.json", library_qc)
         if complete:
             (data_dir / "multiqc" / f"{run_id}_multiqc.html").write_text(
