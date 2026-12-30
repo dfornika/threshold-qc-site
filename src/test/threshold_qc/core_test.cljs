@@ -191,4 +191,8 @@
         records [(library "A" "isolate" "p") (library "B" "isolate" "p") (library "C" "isolate" "q") (library "D" "metagenomic" "p")]
         ids #(map :library_id (library-view/compared-libraries (first records) records %))]
     (is (= ["B"] (ids false)))
-    (is (= ["B" "C"] (ids true)))))
+    (is (= ["B" "C"] (ids true)))
+    (testing "controls are left out"
+      (let [records (conj records (assoc (library "NTC" "isolate" "p") :control "negative"))]
+        (is (= ["B"] (map :library_id (library-view/compared-libraries (first records) records false))))
+        (is (= ["A" "B"] (map :library_id (library-view/compared-libraries (last records) records false))))))))

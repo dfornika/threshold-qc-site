@@ -27,7 +27,7 @@ from pathlib import Path
 # The columns of threshold's sample_summary.csv, in order. `sample` is renamed
 # to `library_id` by the collector.
 FIELDS = """
-library_id platform sample_type samplesheet_expected_taxid project_id tags
+library_id platform sample_type samplesheet_expected_taxid project_id tags control
 dehost_host_pct
 expected_taxids expected_taxa_names expected_taxids_source
 species_id_method species_verdict species_top_name species_top_pct
@@ -227,8 +227,8 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
 
     if outcome == "negative_control":
         record.update({
-            "sample_type": "unknown",
-            "project_id": "controls",
+            "project_id": project_id,
+            "control": "negative",
             "raw_bases": rng.randint(5_000, 400_000),
             "clean_bases": rng.randint(1_000, 4_000),
             "sylph_verdict": "no_hit",
@@ -494,6 +494,7 @@ def generate(output_dir, num_runs, seed, end):
             library_id = f"DEMO{date:%y}-{i:03d}{n:03d}"
             library_qc.append(make_library(library_id, sequencer_type, outcome, rng))
         library_qc.append(make_library(f"NTC-{date:%y%m%d}", sequencer_type, "negative_control", rng))
+        library_qc.append(make_library(f"POS-{date:%y%m%d}", sequencer_type, "good", rng) | {"control": "positive"})
 
         # The oldest run has no MultiQC report, pipeline version, failed tasks or
         # run QC check, which the collector allows.
