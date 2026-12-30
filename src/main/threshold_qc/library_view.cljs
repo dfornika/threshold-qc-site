@@ -238,9 +238,11 @@
 
 (defn compared-libraries
   "The other libraries to compare one with: those in `records` with the same sample type
-  and, unless `all?`, the same project."
+  and, unless `all?`, the same project. Controls are left out, because they aren't
+  typical: negative ones should have next to nothing in them."
   [{:keys [library_id sample_type project_id]} records all?]
   (filter #(and (not= library_id (:library_id %))
+                (nil? (:control %))
                 (= sample_type (:sample_type %))
                 (or all? (= project_id (:project_id %))))
           records))
@@ -266,7 +268,8 @@
      [:p (if (seq others)
            (str "Each grey dot is another " sample_type " library in this run"
                 (if all? ", from any project." (if project_id ", from the same project." ", also without a project."))
-                " The blue one is this library, and the line is the median.")
+                " The blue one is this library, and the line is the median."
+                (when (some :control records) " Controls are left out."))
            (str "This run has no other " sample_type " libraries" (if all? "." " from this project.")))]
      (when (seq rows)
        [:table.comparison
@@ -380,7 +383,7 @@
   [_props]
   (let [dialog (atom nil)]
     (fn [{:keys [record records run platform failed-tasks ids filtered? site demo-message on-step on-close]}]
-      (let [{:keys [library_id project_id sample_type species_verdict speccheck_overall_qc]} record
+      (let [{:keys [library_id project_id sample_type control species_verdict speccheck_overall_qc]} record
             index (.indexOf (to-array ids) library_id)
             first? (<= index 0)
             last? (= index (dec (count ids)))]
@@ -409,6 +412,7 @@
             (interpose " · " (remove nil? [(when project_id
                                              ^{:key "project"} [c/project-report-link project_id (c/project-report-url run project_id)])
                                            sample_type
+                                           (when control (str control " control"))
                                            (:run_id run)]))]
            [:span.library-view-nav
             [:span (inc index) " of " (count ids) (when filtered? " (filtered)")]

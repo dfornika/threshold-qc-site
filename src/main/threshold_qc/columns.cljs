@@ -106,7 +106,7 @@
   {:field "library_id" :header "Library ID" :type :id})
 
 (def project-id
-  {:field "project_id" :header "Project ID" :type :project :width 185
+  {:field "project_id" :header "Project ID" :type :project :width 165
    :doc "Project ID, from the samplesheet. Links to a MultiQC report of only that project's libraries in this run, if there is one."})
 
 ;; threshold chooses which tool decides the species of each library, sylph or
@@ -135,7 +135,7 @@
            :tooltip-field "speccheck_reasons"))
 
 (def assembly-checks-not-passed
-  {:field "assembly_qc_checks" :header "Checks Not Passed" :type :chips :width 220
+  {:field "assembly_qc_checks" :header "Checks Not Passed" :type :chips :width 170
    :tooltip-field "speccheck_reasons"
    :doc "Assembly QC checks that the library failed, or got a warning for. Hover over them for the thresholds."})
 
@@ -168,7 +168,8 @@
   be shown along with the species check."
   [library-id
    project-id
-   (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 120)
+   (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 140)
+   (text "control" "Control" "Whether the library is a positive or negative control. Blank if it isn't one, or was analyzed with an earlier version of the pipeline.\nIt doesn't affect the other results." :width 80)
    expected-taxa
    species-verdict
    top-species
