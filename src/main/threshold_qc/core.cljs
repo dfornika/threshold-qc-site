@@ -245,6 +245,13 @@
     (str (count (matching-libraries db-state records)) " of " (count records)
          " libraries, filtered by " (str/join ", " (map #(columns/column-label views %) col-ids)))))
 
+(defn results-note
+  "Says how many of the run's libraries are in a view that only shows those with
+  :results. nil if it shows them all."
+  [{:keys [results]} shown records]
+  (when (< (count shown) (count records))
+    (str (count shown) " of " (count records) " libraries have " results)))
+
 (defn selected-view
   "The one of `views` whose tab is selected. The first, to begin with."
   [db-state views]
@@ -258,12 +265,15 @@
     "Sequencing runs couldn't be loaded (see the message above)"
     (str "No " platform-label " runs")))
 
-(defn library-no-rows-message [db-state]
+(defn library-no-rows-message
+  "`view` is the selected one, and `records` are for all of the run's libraries."
+  [db-state view records]
   (let [run-id (:selected-run-id db-state)]
     (cond
       (nil? run-id) "Select a run to see its libraries"
       (= :error (get-in db-state [:requests (loaders/library-qc-url run-id) :status]))
       "Library QC couldn't be loaded (see the message above)"
+      (seq records) (str "No libraries in this run have " (:results view))
       :else "No library QC for this run")))
 
 (defn failed-tasks-no-rows-message [db-state]
@@ -333,25 +343,28 @@
       (let [views (columns/views @last-records)
             {selected :id} (selected-view db-state views)
             failed-tasks? (= selected (:id columns/failed-tasks-view))
-            {:keys [id columns fit?] :or {fit? true}} (if failed-tasks?
-                                                        (first views)
-                                                        (selected-view db-state views))
+            {:keys [id columns fit?] :or {fit? true} :as view} (if failed-tasks?
+                                                                 (first views)
+                                                                 (selected-view db-state views))
+            shown (columns/libraries-in-view view records)
             run-id (:selected-run-id db-state)]
         [:div.tabbed-panel
          [c/tabs {:items views
                   :selected selected
                   :on-select select-view!
                   :label "Library details"
-                  :note (when-let [note (filter-note db-state views records)]
-                          [:<> [:span.tabs-note-text {:title note} note] [:button {:type "button" :on-click clear-library-filters!} "Clear filters"]])
+                  :note (if-let [note (filter-note db-state views shown)]
+                          [:<> [:span.tabs-note-text {:title note} note] [:button {:type "button" :on-click clear-library-filters!} "Clear filters"]]
+                          (when-let [note (results-note view shown records)]
+                            [:span.tabs-note-text {:title note} note]))
                   ;; The run may have been scrolled out of sight in the table above.
                   :status (when run-id
                             (str "Current Run: " run-id))}]
          [:div.tabbed-panel-content {:style (when failed-tasks? {:display "none"})}
-          [c/library-table {:row-data records
+          [c/library-table {:row-data shown
                             :run-id run-id
                             :loading? (library-qc-loading? db-state)
-                            :no-rows-message (library-no-rows-message db-state)
+                            :no-rows-message (library-no-rows-message db-state view records)
                             :columns columns
                             :hidden-columns (columns/other-columns views id)
                             :view-name (if (= id :overview) "library_qc" (name id))

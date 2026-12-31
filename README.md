@@ -30,7 +30,7 @@ If the pipeline renames a field, its column will be blank until it's renamed her
 
 Each column's `:width` is its minimum. Columns are widened to fit their headers on one line where there's room. Keep the total for each tab under 1860, so that it fits on a 1900 pixel wide screen without scrolling sideways. There's a test for this.
 
-The tabs show different columns of the same table, so filters and sorting still apply after changing tabs. Each sequencing platform has its own filters. The "Failed Tasks" tab has a table of its own, which leaves out the libraries that don't match the filters.
+The tabs show different columns of the same table, so filters and sorting still apply after changing tabs. The "Alignment" and "Assembly" tabs leave out the libraries that have no values there, since those steps aren't done for every library (`:results` in `columns.cljs`). Each sequencing platform has its own filters. The "Failed Tasks" tab has a table of its own, which leaves out the libraries that don't match the filters.
 
 ## Single-library view
 

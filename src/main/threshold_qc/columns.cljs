@@ -182,7 +182,11 @@
    clean-depth])
 
 (def main-views
-  "Views offered as tabs, in order. `views` adds the \"Failed Tasks\" and \"All Fields\" views."
+  "Views offered as tabs, in order. `views` adds the \"Failed Tasks\" and \"All Fields\" views.
+
+  One with :results is about a step that isn't done for every library, and only shows the
+  libraries that have a value in it (see `libraries-in-view`). :results is what to call
+  those values."
   [{:id :overview
     :label "Overview"
     :columns overview}
@@ -246,6 +250,7 @@
 
    {:id :alignment
     :label "Alignment"
+    :results "alignment results"
     :columns
     [library-id
      {:field "alignment_reference" :header "Reference" :type :reference :width 150
@@ -260,6 +265,7 @@
 
    {:id :assembly
     :label "Assembly"
+    :results "assembly results"
     :columns
     [library-id
      assembly-verdict
@@ -354,6 +360,15 @@
   "The columns in `columns`, including those inside groups."
   [columns]
   (mapcat #(or (:columns %) [%]) columns))
+
+(defn libraries-in-view
+  "The `records` of the libraries that a view shows: all of them, unless it has :results.
+  Then it's only those with a value in any of its columns, other than their ID."
+  [{:keys [results columns]} records]
+  (if results
+    (let [fields (into [] (comp (map :field) (remove #{(:field library-id)}) (map keyword)) (leaf-columns columns))]
+      (filterv (fn [record] (some #(some? (get record %)) fields)) records))
+    records))
 
 (def ^:private known-columns
   "Columns that have a place in some view, in the order they're shown."
