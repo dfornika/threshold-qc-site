@@ -37,7 +37,7 @@ sylph_top_accession sylph_top_adjusted_ani_pct
 sylph_top_taxonomic_abundance_pct sylph_top_sequence_abundance_pct
 sylph_n_hits sylph_dbs sylph_classified_pct
 sylph_expected_pct sylph_min_expected_pct
-kraken2_verdict kraken2_expected_pct kraken2_classified_pct kraken2_top_taxon
+kraken2_verdict kraken2_expected_pct kraken2_classified_pct kraken2_top_taxon kraken2_top_pct
 kraken2_dbs bracken_expected_pct bracken_top_species bracken_top_pct
 kraken2_min_expected_pct kraken2_min_classified_pct
 species_check_concordance
@@ -252,6 +252,7 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             "kraken2_expected_pct": round(rng.uniform(90, 97), 2),
             "kraken2_classified_pct": round(rng.uniform(98, 99.9), 2),
             "kraken2_top_taxon": "Mycobacterium avium",
+            "kraken2_top_pct": 61.38,
             "bracken_expected_pct": round(rng.uniform(97, 99.8), 2),
             "bracken_top_species": "Mycobacterium avium",
             "bracken_top_pct": round(rng.uniform(95, 97), 2),
@@ -262,6 +263,7 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
                 "kraken2_verdict": "mixed",
                 "kraken2_expected_pct": 43.94,
                 "kraken2_top_taxon": "Rothia mucilaginosa",
+                "kraken2_top_pct": 18.72,
                 "bracken_expected_pct": 46.02,
                 "bracken_top_pct": 26.41,
             })
@@ -312,6 +314,7 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
         "sylph_top_taxonomic_abundance_pct": round(min(100, abundance * 1.01), 2),
         "kraken2_classified_pct": round(rng.uniform(88, 99.5), 2),
         "kraken2_top_taxon": found,
+        "kraken2_top_pct": round(min(99.9, abundance + 1) * 0.8, 2),
     })
     if not nanopore:
         record.update({

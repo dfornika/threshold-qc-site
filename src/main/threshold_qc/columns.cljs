@@ -114,7 +114,7 @@
 
 (def species-verdict
   (verdict "species_verdict" "Species Check"
-           "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Decided By\" in the \"Species\" tab."
+           "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Tool\" in the \"Species\" tab."
            :width 110))
 
 (def expected-taxa
@@ -154,6 +154,42 @@
           "Clean bases / target genome size. Blank if the size isn't known.\nCounts all clean reads, including any from contaminants."
           :width 85))
 
+;; What each tool found. kraken2 leaves out reads that several species share. Bracken
+;; estimates which ones they came from, so the two can disagree, above all if few reads
+;; are specific to one species.
+
+(def sylph-top-species
+  (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185))
+
+(def sylph-top-species-reads
+  (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
+
+(def kraken2-top-species
+  (text "kraken2_top_taxon" "Top Species"
+        "Species with the most reads by kraken2's own count, which leaves out reads that several species share"
+        :width 185))
+
+(def kraken2-top-species-reads
+  (number "kraken2_top_pct" "Species Reads (%)"
+          "Percentage of the classified reads that are the top species, by kraken2's own count.\nEarlier versions of the pipeline didn't put it in the results."
+          :width 90))
+
+(def bracken-top-species
+  (text "bracken_top_species" "Top Species"
+        "Most abundant species by Bracken's estimate, which shares out the reads that kraken2 couldn't assign to one species.\nIt isn't reliable if kraken2 itself found few reads of that species. Only run for Illumina."
+        :width 185))
+
+(def bracken-top-species-reads
+  (number "bracken_top_pct" "Species Reads (%)"
+          "Percentage of the classified reads that are the top species, by Bracken's estimate"
+          :width 90))
+
+(def species-check-result
+  (assoc species-verdict :header "Result"))
+
+(def species-check-tool
+  (text "species_id_method" "Tool" "Which tool decided the result, chosen by project or sample type" :width 70))
+
 ;; Views
 ;;
 ;; Each view should fit on a 1900 pixel wide screen without scrolling sideways, so
@@ -191,49 +227,51 @@
     :label "Overview"
     :columns overview}
 
+   ;; The answer, and what each tool found. The evidence for it is in the next view,
+   ;; which repeats some columns so that there's no need to go back and forth.
    {:id :species
     :label "Species"
     :columns
     [library-id
      expected-taxa
-     (text "species_id_method" "Decided By" "Which tool decided the species check, chosen by project or sample type" :width 80)
-     (group "sylph"
-            (verdict "sylph_verdict" "Verdict"
-                     "Whether enough of the reads that sylph identified are in the expected taxa. Earlier versions of the pipeline only went by the top species."
-                     :width 110)
-            (number "sylph_expected_pct" "Expected Taxa Reads (%)"
-                    "Percentage of the reads that sylph identified that are in the expected taxa, which decides the verdict.\nEarlier versions of the pipeline didn't record it."
-                    :width 110)
-            (text "sylph_top_species_name" "Top Species" "Most abundant species found by sylph" :width 185)
-            (number "sylph_top_sequence_abundance_pct" "Species Reads (%)" "Percentage of all reads that sylph assigned to the top species" :width 90))
-     (group "kraken2 / Bracken"
-            (verdict "kraken2_verdict" "Verdict"
-                     "Whether enough of the classified reads are in the expected taxa: at least 70%, unless the pipeline was set up differently."
-                     :width 110)
-            (number "kraken2_verdict_pct" "Expected Taxa Reads (%)"
-                    "Percentage of the classified reads that are in the expected taxa, which decides the verdict.\nEstimated by Bracken where it can be, otherwise counted by kraken2."
-                    :width 110)
-            (text "kraken2_or_bracken_top_species" "Top Species"
-                  "Most abundant species: Bracken's estimate if there is one, otherwise by kraken2's own count.\nBracken shares out the reads that kraken2 couldn't assign to one species. It's only run for Illumina."
-                  :width 185)
-            (number "bracken_top_pct" "Species Reads (%)" "Percentage of the classified reads that are the top species. Blank without an estimate from Bracken." :width 90))]}
+     (group "Species Check"
+            species-check-result
+            species-check-tool
+            (number "species_expected_pct" "Expected Taxa Reads (%)"
+                    "Percentage of the reads that the tool identified that are in the expected taxa, which decides the result.\nFor kraken2, it's Bracken's estimate if there is one. Earlier versions of the pipeline didn't record it for sylph."
+                    :width 110))
+     (group "sylph" sylph-top-species sylph-top-species-reads)
+     (group "kraken2" kraken2-top-species kraken2-top-species-reads)
+     (group "Bracken" bracken-top-species bracken-top-species-reads)]}
 
    {:id :species-numbers
     :label "Species Details"
     :columns
     [library-id
-     (text "expected_taxids_source" "Expected Taxa Source" "Whether the expected taxa were set for the sample, or for its project" :width 110)
-     (text "species_check_concordance" "Concordance" "Whether sylph and kraken2 agree" :width 125)
+     (assoc expected-taxa :width 140)
+     (group "Species Check" species-check-result species-check-tool)
      (group "sylph"
-            (number "sylph_top_adjusted_ani_pct" "ANI (%)" "Average nucleotide identity to the top genome" :width 85)
-            (integer "sylph_n_hits" "Genomes Found" "Number of genomes found")
-            (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome"))
+            (number "sylph_expected_pct" "Expected Taxa Reads (%)"
+                    "Percentage of the reads that sylph identified that are in the expected taxa.\nEarlier versions of the pipeline didn't record it."
+                    :width 110)
+            (assoc sylph-top-species :width 150)
+            (assoc sylph-top-species-reads :width 80)
+            (number "sylph_top_adjusted_ani_pct" "ANI (%)" "Average nucleotide identity to the top genome" :width 70)
+            (integer "sylph_n_hits" "Genomes Found" "Number of genomes found" :width 85)
+            (number "sylph_classified_pct" "Classified (%)" "Percentage of all reads assigned to any genome" :width 90))
      (group "kraken2"
-            (text "kraken2_top_taxon" "Top Species" "Species with the most reads by kraken2's own count, which leaves out reads that several species share" :width 185)
-            (number "kraken2_expected_pct" "Expected Taxa Reads (%)" "Percentage of the classified reads that are in the expected taxa" :width 110)
-            (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified"))
+            (number "kraken2_expected_pct" "Expected Taxa Reads (%)"
+                    "Percentage of the classified reads that are in the expected taxa, by kraken2's own count"
+                    :width 110)
+            (assoc kraken2-top-species :width 150)
+            (assoc kraken2-top-species-reads :width 80)
+            (number "kraken2_classified_pct" "Classified (%)" "Percentage of all reads classified" :width 90))
      (group "Bracken"
-            (number "bracken_expected_pct" "Expected Taxa Reads (%)" "Percentage of the classified reads that are in the expected taxa" :width 110))]}
+            (number "bracken_expected_pct" "Expected Taxa Reads (%)"
+                    "Percentage of the classified reads that are in the expected taxa, by Bracken's estimate"
+                    :width 110)
+            (assoc bracken-top-species :width 150)
+            (assoc bracken-top-species-reads :width 80))]}
 
    {:id :depth
     :label "Reads & Depth"
@@ -380,8 +418,11 @@
 (def ^:private known-number-fields
   (into #{} (comp (filter #(= :number (:type %))) (map :field)) known-columns))
 
-(def ^:private known-verdict-fields
-  (into #{} (comp (filter #(= :verdict (:type %))) (map :field)) known-columns))
+(defn- verdict-field?
+  "Whether a field has a verdict. Not all of those are in one of the `main-views`."
+  [field]
+  (or (str/ends-with? field "_verdict")
+      (some #(and (= :verdict (:type %)) (= field (:field %))) known-columns)))
 
 (defn col-id
   "Columns with the same ID in different views are the same column, so they share
@@ -408,7 +449,7 @@
          :col-id (str "raw:" field)
          :header field
          :width 200
-         :starts-with? (contains? known-verdict-fields field)
+         :starts-with? (boolean (verdict-field? field))
          :type (if (or (known-number-fields field)
                        (some #(number? (get % (keyword field))) records))
                  :number

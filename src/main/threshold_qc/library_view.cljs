@@ -311,7 +311,8 @@
   [:section.library-section
    [:h3 "All Measurements"]
    [:div.measurements
-    (for [{:keys [id label columns]} (remove #(= :overview (:id %)) columns/main-views)]
+    (for [{:keys [id label columns]} ;; Everything in these two is somewhere else in the dialog.
+          (remove (comp #{:overview :species} :id) columns/main-views)]
       ^{:key id}
       [:div.measurement-group
        [:h4 label]

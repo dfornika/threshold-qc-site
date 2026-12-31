@@ -186,16 +186,17 @@
   previously selected run.
 
   Each library gets an :any_failed_tasks flag: \"Yes\", or nil if none are known
-  to have failed for it. It also gets the :kraken2_verdict_pct that threshold
-  compared with its cutoff: Bracken's estimate if there is one, else kraken2's;
-  the top species, in the same way; the names of its :expected_taxa, or their IDs from versions of threshold that
-  didn't record the names; and its :assembly_qc_checks, separated by commas."
+  to have failed for it. It also gets the names of its :expected_taxa, or their IDs from
+  versions of threshold that didn't record the names; the :species_expected_pct that
+  decided its species check; and its :assembly_qc_checks, separated by commas."
   [db-state]
   (let [failed? (into #{} (map :tag) (failed-tasks db-state))]
     (mapv #(assoc %
                   :any_failed_tasks (when (failed? (:library_id %)) "Yes")
-                  :kraken2_verdict_pct (or (:bracken_expected_pct %) (:kraken2_expected_pct %))
-                  :kraken2_or_bracken_top_species (or (:bracken_top_species %) (:kraken2_top_taxon %))
+                  :species_expected_pct (case (:species_id_method %)
+                                          "sylph" (:sylph_expected_pct %)
+                                          "kraken2" (or (:bracken_expected_pct %) (:kraken2_expected_pct %))
+                                          nil)
                   :expected_taxa (or (:expected_taxa_names %) (:expected_taxids %))
                   :assembly_qc_checks (some->> (columns/assembly-checks (:speccheck_reasons %)) (str/join ", ")))
           (get-in db-state [:library-qc (:selected-run-id db-state)]))))
