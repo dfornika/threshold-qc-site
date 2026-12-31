@@ -12,6 +12,14 @@
   [value decimals]
   (.toLocaleString value "en-CA" #js {:minimumFractionDigits decimals :maximumFractionDigits decimals}))
 
+(defn too-small
+  "What to show for a `value` that isn't zero, but would be rounded to it, e.g. \"<0.01\".
+  nil for any other."
+  [value decimals]
+  (let [smallest (js/Math.pow 10 (- decimals))]
+    (when (and (pos? value) (zero? (js/Number (.toFixed value decimals))))
+      (str "<" (.toFixed smallest decimals)))))
+
 (defn- format-cutoff
   "Like `format-number`, but without trailing zeros: at least 91%, not 91.00%."
   [value decimals]
@@ -248,7 +256,7 @@
 
 (defn assembly-qc
   "How the assembly QC result was decided, in words."
-  [{:keys [speccheck_overall_qc sample_type assembly_n_contigs species_verdict] :as record}]
+  [{:keys [speccheck_overall_qc sample_type control assembly_n_contigs species_verdict] :as record}]
   (let [n (count (failed-checks record))
         by-status (frequencies (map :status (all-checks record)))
         made (reduce + (vals (dissoc by-status "NOT_EVALUATED")))]
@@ -277,6 +285,9 @@
       (and sample_type (not= "isolate" sample_type))
       (str "Not done: it's only for isolates, and the sample type is \"" sample_type "\".")
 
+      (and (= "negative" control) (nil? assembly_n_contigs))
+      "Not done: negative controls aren't assembled."
+
       (nil? assembly_n_contigs)
       "Not done: there are no results from an assembly to check."
 
@@ -285,6 +296,24 @@
 
       :else
       "Not done. The reason wasn't recorded.")))
+
+;; Sample QC
+
+(defn sample-qc
+  "How the sample QC result of a negative control was decided, in words."
+  [{:keys [sample_qc sample_qc_reasons trimmed_bases dehost_host_pct]}]
+  (let [megabases #(str (or (too-small (/ % 1e6) 2) (format-cutoff (/ % 1e6) 2)) " Mb")
+        limit (some->> sample_qc_reasons (re-find #"^trimmed_bases \S+ (?:<=|>) (\d+(?:\.\d+)?)$") second js/Number)]
+    (str (cond
+           (nil? sample_qc) "Not done: either it isn't known how much data there is, or this version of the pipeline didn't check it."
+           (or (nil? trimmed_bases) (nil? limit)) (or sample_qc_reasons "The reason wasn't recorded.")
+           (= "PASS" sample_qc) (str "There's little enough data for a negative control: " (megabases trimmed_bases)
+                                     " after trimming, and up to " (megabases limit) " is allowed.")
+           :else (str "There's too much data for a negative control: " (megabases trimmed_bases)
+                      " after trimming, over the limit of " (megabases limit)
+                      (if (= "WARN" sample_qc) " for a warning." ".")))
+         (when dehost_host_pct
+           (str " " (or (too-small dehost_host_pct 2) (format-number dehost_host_pct 2)) "% of the reads were host.")))))
 
 ;; Species check
 

@@ -165,7 +165,16 @@
       (is (= 0 (value {:f 0})))
       (is (nil? (value {:f nil})))
       (is (= "50.0" (valueFormatter #js {:value 50})))
-      (is (= "" (valueFormatter #js {:value nil})))))
+      (is (= "" (valueFormatter #js {:value nil})))
+      (is (= "0.0" (valueFormatter #js {:value 0})))
+      (is (= "<0.1" (valueFormatter #js {:value 0.04})))))
+  (testing "some verdicts aren't coloured for negative controls"
+    (let [coloured? (fn [column control]
+                      (let [rules (:cellClassRules (c/column-def (merge {:field "f" :header "F" :type :verdict} column)))]
+                        (boolean ((get rules "qc-pass") #js {:value "match" :data #js {:control control}}))))]
+      (is (= [true false true] [(coloured? {:plain-if-negative? true} nil)
+                                (coloured? {:plain-if-negative? true} "negative")
+                                (coloured? {} "negative")]))))
   (testing "groups"
     (is (= ["a" "b"] (map :field (:children (c/column-def {:header "G"
                                                            :columns [{:field "a" :type :text}

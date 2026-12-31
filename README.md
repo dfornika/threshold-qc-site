@@ -41,6 +41,7 @@ Its "Save as PDF…" button opens the browser's print window. The layout for tha
 [`explain.cljs`](src/main/threshold_qc/explain.cljs) has the explanations. They follow threshold's rules, so if those change, update it too:
 
 - How the species check decides, in `bin/check_species.py`, and its cutoffs. For runs that were analyzed before threshold recorded them (`sylph_min_expected_pct`, `kraken2_min_expected_pct` and `kraken2_min_classified_pct`), sylph's verdict had none, and the defaults are used for kraken2's.
+- How sample QC judges negative controls, in `sample_qc_reasons` (`bin/qc_rules.py`).
 - Which libraries get an assembly QC result, in `subworkflows/local/speccheck.nf`.
 - The checks that assembly QC made, in `assembly_checks`. For runs that were analyzed before threshold recorded them, there's only `speccheck_reasons`, in speccheck's own format, which leaves out the ones that were passed.
 
