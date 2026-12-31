@@ -72,6 +72,10 @@
   (is (= "Passed all 1 check." (explain/assembly-qc {:speccheck_overall_qc "PASS" :assembly_checks [(nth checks 4)]})))
   (is (re-find #"didn't record which" (explain/assembly-qc {:speccheck_overall_qc "PASS"}))))
 
+(deftest species-group-test
+  (is (re-find #"^Species group: E\. coli / Shigella\. Its members" (explain/species-group {:species_group "E. coli / Shigella"})))
+  (is (nil? (explain/species-group {:species_group nil}))))
+
 (deftest too-small-test
   (is (= ["<0.01" "<1" nil nil nil]
          [(explain/too-small 0.0036 2) (explain/too-small 0.2 0) (explain/too-small 0.006 2) (explain/too-small 0 2) (explain/too-small -0.001 2)])))

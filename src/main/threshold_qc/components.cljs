@@ -481,7 +481,7 @@
 (defn column-def
   "Turn a column (or group of columns) from `threshold-qc.columns` into an
   ag-grid column definition."
-  [{:keys [field col-id header doc type decimals scale width columns tooltip-field starts-with? plain-if-negative?]
+  [{:keys [field col-id header doc type decimals scale width columns tooltip-field starts-with? plain-if-negative? group-tooltip?]
     :or {width 100}}]
   (if columns
     {:headerName header
@@ -492,6 +492,11 @@
             :headerName header
             :headerTooltip doc
             :tooltipField (or tooltip-field field)}
+           (when group-tooltip?
+             {:tooltipField nil
+              :tooltipValueGetter (fn [^js params]
+                                    (or (explain/species-group {:species_group (gobj/getValueByKeys params "data" "species_group")})
+                                        (.-value params)))})
            (case type
              :id {:width 165
                   :minWidth 165
