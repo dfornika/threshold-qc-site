@@ -680,6 +680,8 @@
    {:columnDefs (column-defs columns hidden-columns)
     :rowData row-data
     :getRowId (fn [^js params] (.. params -data -library_id))
+    ;; Some views leave out libraries, so rows would slide around when changing tabs.
+    :animateRows false
     :context (grid-context on-open-library project-report)
     ;; Also covers a different run being selected: the filters stay, but match
     ;; other libraries.
