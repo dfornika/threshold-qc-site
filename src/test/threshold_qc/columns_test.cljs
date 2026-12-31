@@ -25,6 +25,16 @@
     (doseq [columns (map :columns columns/main-views)]
       (is (= "library_id" (:field (first columns)))))))
 
+(deftest libraries-in-view-test
+  (let [records [{:library_id "aligned" :alignment_mean_depth_x 0 :assembler nil}
+                 {:library_id "empty-assembly" :alignment_mean_depth_x nil :assembly_n_contigs 0}
+                 {:library_id "neither" :alignment_mean_depth_x nil :raw_bases 5}]
+        shown (fn [id]
+                (map :library_id (columns/libraries-in-view (some #(when (= id (:id %)) %) (columns/views records)) records)))]
+    (is (= ["aligned"] (shown :alignment)))
+    (is (= ["empty-assembly"] (shown :assembly)))
+    (is (= ["aligned" "empty-assembly" "neither"] (shown :overview) (shown :all)))))
+
 (deftest other-columns-test
   (let [views [{:id :a :columns [{:field "x" :header "X"} {:header "G" :columns [{:field "y" :header "Y"}]}]}
                {:id :b :columns [{:field "x" :header "X"} {:field "z" :header "Z"} {:field "y" :col-id "raw:y" :header "y"}]}

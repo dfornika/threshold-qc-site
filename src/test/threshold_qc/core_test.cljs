@@ -115,17 +115,24 @@
     (is (= [] (core/library-failed-tasks db-state "L3")))
     (is (nil? (core/library-failed-tasks (assoc db-state :selected-run-id "R2") "L1")))))
 
+(deftest results-note-test
+  (is (= "1 of 2 libraries have assembly results" (core/results-note {:results "assembly results"} [{}] [{} {}])))
+  (is (nil? (core/results-note {:results "assembly results"} [{} {}] [{} {}]))))
+
 (deftest selected-view-test
   (let [views [{:id :a} {:id :b}]]
     (is (= {:id :b} (core/selected-view {:selected-view :b} views)))
     (is (= {:id :a} (core/selected-view {} views)))))
 
 (deftest messages-test
-  (is (= "Select a run to see its libraries" (core/library-no-rows-message {})))
-  (is (= "No library QC for this run" (core/library-no-rows-message {:selected-run-id "R1"})))
+  (is (= "Select a run to see its libraries" (core/library-no-rows-message {} {} [])))
+  (is (= "No library QC for this run" (core/library-no-rows-message {:selected-run-id "R1"} {} [])))
+  (is (= "No libraries in this run have assembly results"
+         (core/library-no-rows-message {:selected-run-id "R1"} {:results "assembly results"} [{:library_id "L1"}])))
   (is (re-find #"couldn't be loaded"
                (core/library-no-rows-message {:selected-run-id "R1"
-                                              :requests {(loaders/library-qc-url "R1") {:status :error}}})))
+                                              :requests {(loaders/library-qc-url "R1") {:status :error}}}
+                                             {} [])))
   (is (= "No Nanopore runs" (core/runs-no-rows-message {} "Nanopore")))
   (is (re-find #"couldn't be loaded"
                (core/runs-no-rows-message {:requests {loaders/runs-url {:status :error}}} "Nanopore"))))
