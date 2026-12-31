@@ -25,6 +25,7 @@
 ;;   :width    minimum width, in pixels. Columns are made wide enough for their header
 ;;             to fit on one line if there's room, so this is only needed for wide
 ;;             values, or to allow a header to wrap more or less on small screens.
+;;   :plain-if-negative?  don't colour it for negative controls (:verdict only)
 ;;   :starts-with?  filter by the start of the value, as for verdicts (:text only)
 ;;   :col-id   identifies the column, if the field alone doesn't
 
@@ -114,8 +115,9 @@
 
 (def species-verdict
   (verdict "species_verdict" "Species Check"
-           "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Tool\" in the \"Species\" tab."
-           :width 110))
+           "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Tool\" in the \"Species\" tab.\nNot coloured for negative controls, where a match isn't good news."
+           :width 110
+           :plain-if-negative? true))
 
 (def expected-taxa
   (text "expected_taxa" "Expected Taxa" "What the library was checked against. Hover over one for its NCBI taxonomy ID."
@@ -130,8 +132,9 @@
 
 (def assembly-verdict
   (verdict "speccheck_overall_qc" "Assembly QC"
-           "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check."
+           "Overall result from speccheck.\nBlank if it wasn't run: it needs an assembled isolate that didn't fail its species check. Negative controls aren't assembled."
            :width 95
+           :plain-if-negative? true
            :tooltip-field "speccheck_reasons"))
 
 (def assembly-checks-not-passed
@@ -146,8 +149,19 @@
   {:field "any_failed_tasks" :header "Failed Tasks" :type :alert :width 80
    :doc "Whether any pipeline steps failed for the library, so their results are missing.\nThey're listed in the \"Failed Tasks\" tab, with any that aren't for a single library."})
 
+(def sample-qc
+  (verdict "sample_qc" "Sample QC"
+           "For negative controls: whether there's little enough data, by their trimmed bases. Hover over it for the limit.\nBlank for other libraries, or if the pipeline didn't check it. Earlier versions don't."
+           :width 95
+           :tooltip-field "sample_qc_reasons"))
+
+(def trimmed-bases
+  (megabases "trimmed_bases" "Trimmed Bases (Mb)"
+             "Bases left after trimming, including host reads. Negative controls are judged by this.\nEarlier versions of the pipeline didn't record it."
+             :width 85))
+
 (def clean-bases
-  (megabases "clean_bases" "Clean Bases (Mb)" "Bases left after trimming and removing host reads"))
+  (megabases "clean_bases" "Clean Bases (Mb)" "Bases left after trimming and removing host reads" :width 85))
 
 (def clean-depth
   (number "naive_clean_depth_x" "Est. Depth (x)"
@@ -203,17 +217,19 @@
   speccheck isn't run if the species check fails, so its result must always
   be shown along with the species check."
   [library-id
-   project-id
-   (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 140)
-   (text "control" "Control" "Whether the library is a positive or negative control. Blank if it isn't one, or was analyzed with an earlier version of the pipeline.\nIt doesn't affect the other results." :width 80)
-   expected-taxa
+   (assoc project-id :width 150)
+   (text "sample_type" "Sample Type" "Sample type, from the samplesheet" :width 130)
+   (text "control" "Control" "Whether the library is a positive or negative control. Blank if it isn't one, or was analyzed with an earlier version of the pipeline." :width 80)
+   sample-qc
+   (assoc expected-taxa :width 150)
    species-verdict
-   top-species
+   (assoc top-species :width 150)
    top-species-reads
    assembly-verdict
-   assembly-checks-not-passed
+   (assoc assembly-checks-not-passed :width 125)
    any-failed-tasks
    host-reads
+   trimmed-bases
    clean-bases
    clean-depth])
 
@@ -278,6 +294,7 @@
     :columns
     [library-id
      (megabases "raw_bases" "Raw Bases (Mb)" "Bases sequenced")
+     trimmed-bases
      clean-bases
      host-reads
      (number "fastp_duplication_pct" "Duplication (%)" "Duplicate reads, estimated by fastp. Illumina only.")

@@ -72,9 +72,25 @@
   (is (= "Passed all 1 check." (explain/assembly-qc {:speccheck_overall_qc "PASS" :assembly_checks [(nth checks 4)]})))
   (is (re-find #"didn't record which" (explain/assembly-qc {:speccheck_overall_qc "PASS"}))))
 
+(deftest too-small-test
+  (is (= ["<0.01" "<1" nil nil nil]
+         [(explain/too-small 0.0036 2) (explain/too-small 0.2 0) (explain/too-small 0.006 2) (explain/too-small 0 2) (explain/too-small -0.001 2)])))
+
+(deftest sample-qc-test
+  (is (= "There's little enough data for a negative control: <0.01 Mb after trimming, and up to 0.1 Mb is allowed. 4.35% of the reads were host."
+         (explain/sample-qc {:sample_qc "PASS" :sample_qc_reasons "trimmed_bases 3571 <= 100000" :trimmed_bases 3571 :dehost_host_pct 4.35})))
+  (is (= "There's too much data for a negative control: 0.3 Mb after trimming, over the limit of 0.1 Mb for a warning."
+         (explain/sample-qc {:sample_qc "WARN" :sample_qc_reasons "trimmed_bases 302143 > 100000" :trimmed_bases 302143})))
+  (is (= "There's too much data for a negative control: 7.76 Mb after trimming, over the limit of 1 Mb."
+         (explain/sample-qc {:sample_qc "FAIL" :sample_qc_reasons "trimmed_bases 7760000 > 1000000" :trimmed_bases 7760000})))
+  (testing "reasons that this site doesn't know are shown as they are"
+    (is (= "other 5 > 1" (explain/sample-qc {:sample_qc "FAIL" :sample_qc_reasons "other 5 > 1" :trimmed_bases 5}))))
+  (is (re-find #"^Not done" (explain/sample-qc {}))))
+
 (deftest assembly-qc-test
   (let [isolate {:sample_type "isolate" :assembly_n_contigs 50 :species_verdict "match"}]
     (is (re-find #"only for isolates" (explain/assembly-qc {:sample_type "metagenomic"})))
+    (is (re-find #"negative controls aren't assembled" (explain/assembly-qc (-> isolate (dissoc :assembly_n_contigs) (assoc :control "negative")))))
     (is (re-find #"no results from an assembly" (explain/assembly-qc (dissoc isolate :assembly_n_contigs))))
     (is (re-find #"didn't confirm" (explain/assembly-qc (assoc isolate :species_verdict "mismatch"))))
     (is (re-find #"wasn't recorded" (explain/assembly-qc isolate)))

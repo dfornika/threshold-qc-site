@@ -13,9 +13,18 @@
 (defn- verdict-chip [verdict]
   [:span.verdict-chip {:class (c/verdict-class verdict)} (or verdict "none")])
 
+(defn- neutral-chip
+  "A verdict that isn't coloured for negative controls, where it isn't good or bad."
+  [{:keys [control]} verdict]
+  (if (= "negative" control)
+    [:span.verdict-chip verdict]
+    [verdict-chip verdict]))
+
 (defn- section [title verdict & children]
   (into [:section.library-section
-         [:h3 title (when verdict [verdict-chip verdict])]]
+         [:h3 title (cond
+                      (string? verdict) [verdict-chip verdict]
+                      verdict verdict)]]
         children))
 
 (defn- pct-of [value maximum]
@@ -141,8 +150,10 @@
                        :cutoff cutoff :verdict kraken2_verdict :other "Other taxa" :unknown "Not classified"}]))))
 
 (defn- species-section [{:keys [species_verdict species_id_method] :as record}]
-  [section "Species Check" (or species_verdict "not recorded")
+  [section "Species Check" [neutral-chip record (or species_verdict "not recorded")]
    [:p (explain/species-check record)]
+   (when (= "negative" (:control record))
+     [:p "For a negative control, this only says what was found. A match isn't good news."])
    [:dl.facts
     [:dt "Expected"] [:dd (expected-text record)]
     [:dt "Decided by"] [:dd (or species_id_method "Not recorded")]]
@@ -181,6 +192,11 @@
        [:td passes]
        [:td (or fails [:span.missing "Never"])]
        [:td (when chart [limits-chart chart])]])]])
+
+(defn- sample-qc-section [{:keys [control sample_qc] :as record}]
+  (when (= "negative" control)
+    [section "Sample QC" (or sample_qc "not done")
+     [:p (explain/sample-qc record)]]))
 
 (defn- assembly-section [{:keys [speccheck_overall_qc] :as record}]
   (let [all-checks (explain/all-checks record)
@@ -228,7 +244,8 @@
 (defn- show-value [{:keys [type scale decimals]} value]
   (cond
     (nil? value) nil
-    (= :number type) (explain/format-number (* (or scale 1) value) decimals)
+    (= :number type) (let [value (* (or scale 1) value)]
+                       (or (explain/too-small value decimals) (explain/format-number value decimals)))
     :else (str value)))
 
 (defonce ^{:private true
@@ -384,7 +401,7 @@
   [_props]
   (let [dialog (atom nil)]
     (fn [{:keys [record records run platform failed-tasks ids filtered? site demo-message on-step on-close]}]
-      (let [{:keys [library_id project_id sample_type control species_verdict speccheck_overall_qc]} record
+      (let [{:keys [library_id project_id sample_type control species_verdict speccheck_overall_qc sample_qc]} record
             index (.indexOf (to-array ids) library_id)
             first? (<= index 0)
             last? (= index (dec (count ids)))]
@@ -405,8 +422,11 @@
          [:div.library-view-body
           [:header.library-view-header
            [:h2 library_id]
+           (when (= "negative" control)
+             [:span.library-view-verdicts
+              "Sample QC" [verdict-chip (or sample_qc "not done")]])
            [:span.library-view-verdicts
-            "Species Check" [verdict-chip (or species_verdict "not recorded")]]
+            "Species Check" [neutral-chip record (or species_verdict "not recorded")]]
            [:span.library-view-verdicts
             "Assembly QC" [verdict-chip (or speccheck_overall_qc "not done")]]
            [:span.library-view-context
@@ -429,6 +449,7 @@
             [:div
              [run-section run platform]
              [failed-tasks-section failed-tasks]
+             [sample-qc-section record]
              [species-section record]
              [assembly-section record]]
             [:div

@@ -7,6 +7,7 @@
             [reagent.core :as r]
             [ag-grid-react :refer [AgGridReact]]
             [react-resizable-panels :refer [Group Panel Separator]]
+            [threshold-qc.explain :as explain]
             [threshold-qc.run-id :as run-id]))
 
 (def ag-grid-react (r/adapt-react-class AgGridReact))
@@ -266,14 +267,14 @@
   "A valueFormatter showing numbers with `decimals` decimal places. Values
   stay numbers in the row data, so sorting and number filters work on them.
   Missing values are shown blank. If `decimals` is nil, numbers are shown in
-  full."
+  full. Those that are too small to show aren't zero, so they're shown as e.g. \"<0.01\"."
   [decimals]
   (fn [^js params]
     (let [v (.-value params)]
       (cond
         (not (number? v)) ""
         (nil? decimals) (str v)
-        :else (.toFixed v decimals)))))
+        :else (or (explain/too-small v decimals) (.toFixed v decimals))))))
 
 (defn link-column
   "Column def for a column of links."
@@ -456,6 +457,13 @@
         (map (fn [class] [class (fn [^js params] (= class (verdict-class (.-value params))))]))
         ["qc-pass" "qc-warn" "qc-fail" "qc-undetermined"]))
 
+(def ^:private verdict-class-rules-unless-negative
+  "`verdict-class-rules`, for verdicts that don't say whether a negative control is good."
+  (update-vals verdict-class-rules
+               (fn [rule]
+                 (fn [^js params]
+                   (and (not= "negative" (gobj/getValueByKeys params "data" "control")) (rule params))))))
+
 (defn- scaled-value-getter
   "A valueGetter that multiplies `field` by `scale`, so that sorting and
   filtering use the value that's displayed. Missing values stay missing."
@@ -473,7 +481,7 @@
 (defn column-def
   "Turn a column (or group of columns) from `threshold-qc.columns` into an
   ag-grid column definition."
-  [{:keys [field col-id header doc type decimals scale width columns tooltip-field starts-with?]
+  [{:keys [field col-id header doc type decimals scale width columns tooltip-field starts-with? plain-if-negative?]
     :or {width 100}}]
   (if columns
     {:headerName header
@@ -493,11 +501,15 @@
              :number (cond-> {:type "numericColumn"
                               :filter "agNumberColumnFilter"
                               :tooltipField nil
-                              :valueFormatter (fixed decimals)}
+                              :valueFormatter (fixed decimals)
+                              ;; So that exported files only have numbers, not \"<0.01\"
+                              :useValueFormatterForExport false}
                        scale (assoc :valueGetter (scaled-value-getter field scale)))
              :verdict (merge (fixed-width header 95)
                              verdict-filter
-                             {:cellClassRules verdict-class-rules})
+                             {:cellClassRules (if plain-if-negative?
+                                                verdict-class-rules-unless-negative
+                                                verdict-class-rules)})
              :alert (merge (fixed-width header 80)
                            {:filter "agTextColumnFilter"
                             :cellClassRules {"qc-fail" (fn [^js params] (some? (.-value params)))}})

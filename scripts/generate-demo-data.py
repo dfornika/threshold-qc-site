@@ -47,12 +47,13 @@ assembly_checkm2_contamination_pct assembly_quast_genomic_features_complete
 assembly_quast_genomic_features_partial assembly_busco_complete_pct
 assembly_busco_duplicated_pct assembly_busco_missing_pct
 assembly_busco_lineage
-raw_bases clean_bases naive_raw_depth_x naive_clean_depth_x
+raw_bases trimmed_bases clean_bases naive_raw_depth_x naive_clean_depth_x
 naive_target_size_bp naive_target_size_source fastp_duplication_pct
 alignment_reference alignment_mean_depth_x alignment_median_depth_x alignment_ref_bases_at_1x_frac
 alignment_ref_bases_at_10x_frac alignment_ref_bases_at_30x_frac alignment_ref_bases_at_50x_frac alignment_fold_80_penalty
 alignment_reads_aligned_frac alignment_median_insert_size_bp
 speccheck_overall_qc speccheck_reasons
+sample_qc sample_qc_reasons
 """.split()
 
 # Name: (NCBI taxonomy ID, genome size in bp, number of genes, BUSCO lineage)
@@ -221,16 +222,27 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
         "kraken2_min_expected_pct": 70,
         "kraken2_min_classified_pct": 50,
         "raw_bases": raw_bases,
+        "trimmed_bases": int(clean_bases / (1 - host_pct / 100)),
         "clean_bases": clean_bases,
         "fastp_duplication_pct": None if nanopore else round(rng.uniform(1, 15), 4),
     })
 
     if outcome == "negative_control":
+        clean_bases = rng.randint(1_000, 4_000)
+        # A few have some data that shouldn't be there, or a lot of host reads.
+        clean_bases, host_pct = random.Random(library_id).choices([(clean_bases, 4.35), (300_000, 0.05), (90_000, 96.4)], [6, 1, 1])[0]
+        trimmed_bases = int(clean_bases / (1 - host_pct / 100))
+        failed = [(result, limit) for result, limit in (("FAIL", 1_000_000), ("WARN", 100_000)) if trimmed_bases > limit]
+        result, limit = failed[0] if failed else ("PASS", 100_000)
         record.update({
             "project_id": project_id,
             "control": "negative",
-            "raw_bases": rng.randint(5_000, 400_000),
-            "clean_bases": rng.randint(1_000, 4_000),
+            "raw_bases": trimmed_bases + rng.randint(5_000, 400_000),
+            "trimmed_bases": trimmed_bases,
+            "clean_bases": clean_bases,
+            "dehost_host_pct": host_pct,
+            "sample_qc": result,
+            "sample_qc_reasons": f"trimmed_bases {trimmed_bases} {'>' if failed else '<='} {limit}",
             "sylph_verdict": "no_hit",
             "sylph_n_hits": 0,
             "sylph_classified_pct": 0,
