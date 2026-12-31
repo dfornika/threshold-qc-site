@@ -426,6 +426,13 @@
         "no_hit" "kraken2 didn't classify any reads."
         nil))))
 
+(defn species-group
+  "What the library's species group means, in words. nil if it isn't in one."
+  [{:keys [species_group]}]
+  (when species_group
+    (str "Species group: " species_group
+         ". Its members count as the same species, because they can't be told apart reliably.")))
+
 (defn species-check
   "How the species check's result was decided, in words."
   [{:keys [species_verdict species_id_method expected_taxids sylph_verdict kraken2_verdict] :as record}]

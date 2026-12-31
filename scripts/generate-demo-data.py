@@ -76,7 +76,7 @@ REFERENCES = {
     "Listeria monocytogenes": "lmono_in_house",
 }
 
-TAXON_NAMES = {taxid: name for name, (taxid, *_) in SPECIES.items()} | {"1762": "Mycobacteriaceae"}
+TAXON_NAMES = {taxid: name for name, (taxid, *_) in SPECIES.items()} | {"1762": "Mycobacteriaceae", "620": "Shigella"}
 
 PROJECTS = {
     "salmonella_surveillance": "Salmonella enterica",
@@ -185,6 +185,12 @@ def make_library(library_id, sequencer_type, outcome, rng):
     else:
         record.update({"species_id_method": "sylph", "species_verdict": record["sylph_verdict"], "species_top_name": record["sylph_top_species_name"],
                        "species_top_pct": record["sylph_top_sequence_abundance_pct"]})
+    # E. coli and Shigella are in the same species group, so one is a match for the other.
+    if record["project_id"] == "stec_surveillance" and record["species_verdict"] == "match" and random.Random(library_id).random() < 0.3:
+        record.update({"project_id": "shigella_surveillance", "samplesheet_expected_taxid": "620", "expected_taxids": "620",
+                       "kraken2_top_taxon": "Shigella sonnei"})
+        if record["bracken_top_species"]:
+            record["bracken_top_species"] = "Shigella sonnei"
     record["species_check_concordance"] = concordance(record)
     record["expected_taxa_names"] = TAXON_NAMES.get(record["expected_taxids"])
     return record
@@ -317,7 +323,7 @@ def make_measurements(library_id, sequencer_type, outcome, rng):
             record["bracken_expected_pct"] = round(expected_pct, 2)
 
     record.update({
-        "species_group": "ecoli_shigella" if found == "Escherichia coli" else None,
+        "species_group": "E. coli / Shigella" if found == "Escherichia coli" else None,
         "sylph_top_species_name": found,
         "sylph_top_species_taxid": taxid,
         "sylph_top_accession": f"GCF_{alnum(rng, 9, '0123456789')}.1",

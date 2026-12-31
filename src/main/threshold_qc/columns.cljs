@@ -26,6 +26,7 @@
 ;;             to fit on one line if there's room, so this is only needed for wide
 ;;             values, or to allow a header to wrap more or less on small screens.
 ;;   :plain-if-negative?  don't colour it for negative controls (:verdict only)
+;;   :group-tooltip?  the tooltip explains the library's species group, if it has one
 ;;   :starts-with?  filter by the start of the value, as for verdicts (:text only)
 ;;   :col-id   identifies the column, if the field alone doesn't
 
@@ -117,7 +118,8 @@
   (verdict "species_verdict" "Species Check"
            "Whether the species that was found is one that was expected for the library.\n\"mixed\" is the expected species, but with too many reads from others.\nDecided by sylph or kraken2: see \"Tool\" in the \"Species\" tab.\nNot coloured for negative controls, where a match isn't good news."
            :width 110
-           :plain-if-negative? true))
+           :plain-if-negative? true
+           :group-tooltip? true))
 
 (def expected-taxa
   (text "expected_taxa" "Expected Taxa" "What the library was checked against. Hover over one for its NCBI taxonomy ID."
@@ -125,7 +127,8 @@
         :tooltip-field "expected_taxids"))
 
 (def top-species
-  (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 185))
+  (text "species_top_name" "Top Species" "Most abundant species, found by the tool that decided the species check" :width 185
+        :group-tooltip? true))
 
 (def top-species-reads
   (number "species_top_pct" "Species Reads (%)" "Percentage of all reads that are the top species" :width 90))
@@ -255,7 +258,11 @@
             species-check-tool
             (number "species_expected_pct" "Expected Taxa Reads (%)"
                     "Percentage of the reads that the tool identified that are in the expected taxa, which decides the result.\nFor kraken2, it's Bracken's estimate if there is one. Earlier versions of the pipeline didn't record it for sylph."
-                    :width 110))
+                    :width 110)
+            (text "species_group" "Species Group"
+                  "The group of species that the top species is in, if any. A group's members count as the same species, because they can't be told apart reliably. So finding one of them is a match for any other."
+                  :width 150
+                  :group-tooltip? true))
      (group "sylph" sylph-top-species sylph-top-species-reads)
      (group "kraken2" kraken2-top-species kraken2-top-species-reads)
      (group "Bracken" bracken-top-species bracken-top-species-reads)]}

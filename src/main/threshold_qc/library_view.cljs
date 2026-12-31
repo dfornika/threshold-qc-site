@@ -157,6 +157,8 @@
    [:dl.facts
     [:dt "Expected"] [:dd (expected-text record)]
     [:dt "Decided by"] [:dd (or species_id_method "Not recorded")]]
+   (when-let [group (explain/species-group record)]
+     [:p group])
    (if (= "kraken2" species_id_method)
      [:<> [kraken2-bar record] [sylph-bar record]]
      [:<> [sylph-bar record] [kraken2-bar record]])])
